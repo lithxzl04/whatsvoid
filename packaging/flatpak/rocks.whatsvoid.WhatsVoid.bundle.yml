@@ -1,0 +1,38 @@
+# The release workflow's Flatpak: the binary the Linux job built, packaged
+# into the same sandbox as rocks.whatsvoid.WhatsVoid.yml describes. The
+# job unpacks the release tarball into built/ beside this file first.
+id: rocks.whatsvoid.WhatsVoid
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: whatsvoid
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=all
+  - --socket=pulseaudio
+  - --share=network
+  # Archive encryption key.
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Desktop notifications, which Fastframe sends straight to the server.
+  - --talk-name=org.freedesktop.Notifications
+  - --persist=.local/state
+modules:
+  - name: whatsvoid
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 whatsvoid /app/bin/whatsvoid
+      - install -Dm644 packaging/applications/*.desktop /app/share/applications/rocks.whatsvoid.WhatsVoid.desktop
+      - sed -i 's/^Icon=.*$/Icon=rocks.whatsvoid.WhatsVoid/;s/^StartupWMClass=whatsvoid$/StartupWMClass=rocks.whatsvoid.WhatsVoid/' /app/share/applications/rocks.whatsvoid.WhatsVoid.desktop
+      - install -Dm644 packaging/icons/whatsvoid.svg /app/share/icons/hicolor/scalable/apps/rocks.whatsvoid.WhatsVoid.svg
+      - install -Dm644 packaging/flatpak/rocks.whatsvoid.WhatsVoid.metainfo.xml /app/share/metainfo/rocks.whatsvoid.WhatsVoid.metainfo.xml
+      - install -Dm644 LICENSE /app/share/licenses/whatsvoid/LICENSE
+    sources:
+      - type: dir
+        path: built
+      # Metainfo belongs to this packaging checkout, not the portable archive.
+      - type: file
+        path: rocks.whatsvoid.WhatsVoid.metainfo.xml
+        dest: packaging/flatpak

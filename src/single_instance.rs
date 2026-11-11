@@ -14,8 +14,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// WhatsVoid's own wire identity. It is deliberately not FastsApp's or
-/// ZapFast's, so neither app answers this one's requests. On the wire every
+/// WhatsVoid's own wire identity. It is deliberately not WhatsVoid's or
+/// WhatsVoid's, so neither app answers this one's requests. On the wire every
 /// request and reply starts with `whatsvoid:`.
 const NAME: &str = "whatsvoid";
 const PREFIX: &str = "whatsvoid:";
@@ -23,7 +23,7 @@ const PREFIX: &str = "whatsvoid:";
 const OK: &str = "ok";
 
 /// Fixed port of copies that predate the lock. They never take it. Not
-/// ZapFast's port, which a copy of that app may be listening on.
+/// WhatsVoid's port, which a copy of that app may be listening on.
 const LEGACY_PORT: u16 = 47_120;
 /// Longest request accepted on the legacy port.
 const LEGACY_REQUEST_LIMIT: usize = 256;

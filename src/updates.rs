@@ -11,16 +11,15 @@ pub use fastframe_update::{
 };
 use fastframe_update::{MacConfig, ReqwestTransport, UpdateConfig};
 
-/// WhatsVoid's releases and the names its installations have had.
+/// WhatsVoid's releases.
 pub const CONFIG: UpdateConfig = UpdateConfig {
-    // Cask and bundle names from before the rename. This also accepts
-    // fastsapp-* marker files and `fastsapp <version>` answers, which no
-    // release produces.
-    legacy_names: &["fastsapp"],
+    // WhatsVoid has no earlier names: it installs beside WhatsVoid, never in
+    // place of it, so no release of this app ever answered to another one.
+    legacy_names: &[],
     macos: MacConfig {
-        bundle_ids: &["me.paolino.fastsapp"],
+        bundle_ids: &["me.paolino.whatsvoid"],
         executable_names: &[],
-        legacy_bundle_names: &["FastsApp.app"],
+        legacy_bundle_names: &[],
     },
     publisher_key: Some(include_str!("../assets/update-public-key.hex")),
     // The next release key, backed up outside GitHub. Releases stay signed

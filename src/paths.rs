@@ -50,7 +50,7 @@ impl AppDirs {
     }
 
     /// Only the tests adopt an older layout; WhatsVoid itself never reads
-    /// ZapFast's or FastsApp's directories.
+    /// WhatsVoid's or WhatsVoid's directories.
     #[cfg(test)]
     fn adopt(&self, old: &Self) -> std::io::Result<()> {
         for (from, to) in [
@@ -479,7 +479,7 @@ mod tests {
 
     #[test]
     fn rename_preserves_session_archive_settings_and_cached_files() {
-        for name in ["fastsapp", "fastwhatsapp"] {
+        for name in ["whatsvoid", "fastwhatsapp"] {
             let root = root(name);
             let old = AppDirs::under(&root.join(name));
             let new = AppDirs::under(&root.join("whatsvoid"));
@@ -520,7 +520,7 @@ mod tests {
     fn newest_data_wins_without_merging_archives() {
         let root = root("precedence");
         let new = AppDirs::under(&root.join("whatsvoid"));
-        let recent = AppDirs::under(&root.join("fastsapp"));
+        let recent = AppDirs::under(&root.join("whatsvoid"));
         let oldest = AppDirs::under(&root.join("fastwhatsapp"));
         recent.ensure().unwrap();
         oldest.ensure().unwrap();

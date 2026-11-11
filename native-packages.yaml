@@ -16,12 +16,12 @@ libraries:
 nfpm:
   name: whatsvoid
   maintainer: Carmine Paolino <carmine@paolino.me>
-  homepage: https://whatsvoid.rocks
+  homepage: https://zapfast.rocks
   description: Fast native WhatsApp client
   license: MIT
-  provides: [fastsapp]
-  conflicts: [fastsapp]
-  replaces: [fastsapp]
+  provides: [whatsvoid]
+  conflicts: [whatsvoid]
+  replaces: [whatsvoid]
   contents:
   - src: "@PAYLOAD@/whatsvoid-v@VERSION@-@TARGET@/whatsvoid"
     dst: "/usr/bin/whatsvoid"
@@ -171,7 +171,7 @@ assets:
     local: dist/whatsvoid-v@VERSION@-macos-universal.dmg
   SOURCE:
     file: whatsvoid-@VERSION@.tar.gz
-    url: https://github.com/crmne/whatsvoid/archive/refs/tags/v@VERSION@.tar.gz
+    url: https://github.com/crmne/zapfast/archive/refs/tags/v@VERSION@.tar.gz
     checksummed: false
     local: dist/whatsvoid-@VERSION@.tar.gz
 templates:

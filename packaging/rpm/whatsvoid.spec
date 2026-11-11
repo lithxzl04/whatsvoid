@@ -1,8 +1,8 @@
-# ZapFast built from its release source, for Fedora COPR (paolino/zapfast) and
+# WhatsVoid built from its release source, for Fedora COPR (paolino/whatsvoid) and
 # openSUSE OBS. Cargo fetches the locked dependencies while building, so the
 # COPR project and the OBS package need network access during builds.
 
-Name:           zapfast
+Name:           whatsvoid
 Version:        @VERSION@
 Release:        1%{?dist}
 Summary:        Fast native WhatsApp client
@@ -43,11 +43,11 @@ Requires:       alsa-lib
 Requires:       pipewire-libs
 Recommends:     google-noto-color-emoji-fonts
 Recommends:     xdg-desktop-portal
-Provides:       fastsapp = %{version}-%{release}
-Obsoletes:      fastsapp < %{version}-%{release}
+Provides:       whatsvoid = %{version}-%{release}
+Obsoletes:      whatsvoid < %{version}-%{release}
 
 %description
-ZapFast is a native WhatsApp client for the desktop, written in Rust with
+WhatsVoid is a native WhatsApp client for the desktop, written in Rust with
 egui: no browser engine, about 200 MB of memory when idle. It links as a
 companion device of your phone and keeps your chats in an encrypted local
 archive.
@@ -61,20 +61,20 @@ export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=%{_builddir}=/"
 cargo build --locked --release
 
 %install
-install -Dm755 target/release/zapfast %{buildroot}%{_bindir}/zapfast
-install -Dm644 packaging/applications/zapfast.desktop %{buildroot}%{_datadir}/applications/zapfast.desktop
-install -Dm644 packaging/icons/zapfast.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/zapfast.svg
-install -Dm644 contrib/omarchy/zapfast.json.tpl %{buildroot}%{_datadir}/zapfast/omarchy/zapfast.json.tpl
-install -Dm755 contrib/omarchy/zapfast-theme %{buildroot}%{_datadir}/zapfast/omarchy/zapfast-theme
+install -Dm755 target/release/whatsvoid %{buildroot}%{_bindir}/whatsvoid
+install -Dm644 packaging/applications/whatsvoid.desktop %{buildroot}%{_datadir}/applications/whatsvoid.desktop
+install -Dm644 packaging/icons/whatsvoid.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/whatsvoid.svg
+install -Dm644 contrib/omarchy/whatsvoid.json.tpl %{buildroot}%{_datadir}/whatsvoid/omarchy/whatsvoid.json.tpl
+install -Dm755 contrib/omarchy/whatsvoid-theme %{buildroot}%{_datadir}/whatsvoid/omarchy/whatsvoid-theme
 
 %files
 %license LICENSE THIRD-PARTY-NOTICES.md
 %doc README.md
-%{_bindir}/zapfast
-%{_datadir}/applications/zapfast.desktop
-%{_datadir}/icons/hicolor/scalable/apps/zapfast.svg
-%{_datadir}/zapfast/
+%{_bindir}/whatsvoid
+%{_datadir}/applications/whatsvoid.desktop
+%{_datadir}/icons/hicolor/scalable/apps/whatsvoid.svg
+%{_datadir}/whatsvoid/
 
 %changelog
 * @DATE@ Carmine Paolino <carmine@paolino.me> - @VERSION@-1
-- ZapFast @VERSION@: https://github.com/crmne/zapfast/releases/tag/v@VERSION@
+- WhatsVoid @VERSION@: https://github.com/crmne/zapfast/releases/tag/v@VERSION@
