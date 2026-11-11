@@ -1,9 +1,9 @@
-//! One running ZapFast per user, through fastframe-instance.
+//! One running WhatsVoid per user, through fastframe-instance.
 //!
 //! The crate holds the lock in the per-user runtime directory and serves the
 //! private channel a later launch hands its request over (a socket only the
-//! user can open, or a token-checked loopback port on Windows). ZapFast keeps
-//! its verbs, its directory, and the `fastsapp:` prefix, so a new launch still
+//! user can open, or a token-checked loopback port on Windows). WhatsVoid keeps
+//! its verbs, its directory, and the `whatsvoid:` prefix, so a new launch still
 //! reaches an older copy that is already running, and an older launch this
 //! one. Copies from before the lock (0.15 and earlier) only know a fixed
 //! port, which this module still answers.
@@ -14,16 +14,17 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Stable wire identity shared with FastsApp so upgrades surface a running
-/// older copy before migrating its session files. On the wire every request
-/// and reply starts with `fastsapp:`.
-const NAME: &str = "fastsapp";
-const PREFIX: &str = "fastsapp:";
-/// What ZapFast answers a request it takes: `fastsapp:ok` on the wire.
+/// WhatsVoid's own wire identity. It is deliberately not FastsApp's or
+/// ZapFast's, so neither app answers this one's requests. On the wire every
+/// request and reply starts with `whatsvoid:`.
+const NAME: &str = "whatsvoid";
+const PREFIX: &str = "whatsvoid:";
+/// What WhatsVoid answers a request it takes: `whatsvoid:ok` on the wire.
 const OK: &str = "ok";
 
-/// Fixed port of copies that predate the lock. They never take it.
-const LEGACY_PORT: u16 = 47_119;
+/// Fixed port of copies that predate the lock. They never take it. Not
+/// ZapFast's port, which a copy of that app may be listening on.
+const LEGACY_PORT: u16 = 47_120;
 /// Longest request accepted on the legacy port.
 const LEGACY_REQUEST_LIMIT: usize = 256;
 /// Time a client gets to send its whole request on the legacy port.
@@ -78,7 +79,7 @@ impl Guard {
     }
 }
 
-/// ZapFast's slot: its runtime directory, with the prefix older copies use.
+/// WhatsVoid's slot: its runtime directory, with the prefix older copies use.
 fn slot(dir: &Path) -> fastframe_instance::Slot {
     fastframe_instance::Slot::at(dir, NAME)
 }
@@ -101,7 +102,7 @@ pub fn acquire(dir: &Path, waker: &crate::backend::Waker, verb: &str) -> Outcome
         }
     };
     // A copy from before the lock only knows `show` and `ping`. Anything else
-    // asked of one surfaces its window rather than running a second ZapFast
+    // asked of one surfaces its window rather than running a second WhatsVoid
     // beside it.
     let legacy = legacy_verb(verb);
     if legacy_instance_answers(legacy) {
@@ -180,7 +181,7 @@ pub enum Sent {
 }
 
 /// Sends one request to the running copy, without becoming it when there is
-/// none: for a command-line action that only makes sense while ZapFast runs.
+/// none: for a command-line action that only makes sense while WhatsVoid runs.
 pub fn send(dir: &Path, verb: &str) -> Sent {
     sent(slot(dir).send(verb).map(drop), legacy_instance_answers_ping)
 }
@@ -199,7 +200,7 @@ fn sent(result: std::io::Result<()>, legacy: impl FnOnce() -> bool) -> Sent {
                     Sent::NotRunning
                 }
             }
-            // Only ZapFast listens in the slot, so a refusal or a silent
+            // Only WhatsVoid listens in the slot, so a refusal or a silent
             // close comes from a copy older than the request.
             ErrorKind::PermissionDenied | ErrorKind::InvalidData | ErrorKind::UnexpectedEof => {
                 Sent::Older
@@ -211,7 +212,7 @@ fn sent(result: std::io::Result<()>, legacy: impl FnOnce() -> bool) -> Sent {
 
 /// Whether a copy from before the lock answers `ping` on its fixed port.
 /// Unlike [`legacy_instance_answers`], a port held by something that does
-/// not answer as ZapFast counts as no copy.
+/// not answer as WhatsVoid counts as no copy.
 fn legacy_instance_answers_ping() -> bool {
     if TcpListener::bind((Ipv4Addr::LOCALHOST, LEGACY_PORT)).is_ok() {
         return false;
@@ -254,7 +255,7 @@ fn legacy_instance_answers(verb: &str) -> bool {
     let answered = TcpStream::connect_timeout(&address, REPLY_TIME)
         .and_then(|stream| legacy_request(stream, verb))
         .is_ok();
-    // A background start never runs beside a copy that may be ZapFast,
+    // A background start never runs beside a copy that may be WhatsVoid,
     // including older ones that do not answer `ping`.
     answered || verb == "ping"
 }
@@ -274,7 +275,7 @@ fn legacy_request(mut stream: TcpStream, verb: &str) -> std::io::Result<()> {
     } else {
         Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            "the port is held by something other than ZapFast",
+            "the port is held by something other than WhatsVoid",
         ))
     }
 }
@@ -293,7 +294,7 @@ fn listen_legacy(commands: Queue, waker: crate::backend::Waker) {
         }
     };
     let spawned = std::thread::Builder::new()
-        .name("zapfast-legacy-instance".to_owned())
+        .name("whatsvoid-legacy-instance".to_owned())
         .spawn(move || serve_legacy(listener, &commands, &waker));
     if let Err(error) = spawned {
         log::debug!("cannot answer older launches: {error}");
@@ -438,8 +439,8 @@ mod tests {
                     continue;
                 }
                 let line = line.trim_end().to_owned();
-                if line == "fastsapp:show" {
-                    let _ = (&stream).write_all(b"fastsapp:ok\n");
+                if line == "whatsvoid:show" {
+                    let _ = (&stream).write_all(b"whatsvoid:ok\n");
                 }
                 record.lock().unwrap().push(line);
             }
@@ -447,7 +448,7 @@ mod tests {
         let outcome = acquire(&dir, &crate::backend::Waker::default(), INVITE);
         assert!(matches!(outcome, Outcome::Outdated));
         let seen = seen.lock().unwrap();
-        assert_eq!(seen.last().map(String::as_str), Some("fastsapp:show"));
+        assert_eq!(seen.last().map(String::as_str), Some("whatsvoid:show"));
         assert!(seen.iter().any(|line| line == &format!("{PREFIX}{INVITE}")));
         drop(lock);
     }
@@ -527,7 +528,7 @@ mod tests {
 
     /// A second launch reaches the first, whether it is this version or one
     /// from before fastframe-instance, which writes and expects the same
-    /// lines: `fastsapp:show` in, `fastsapp:ok` out. Themes reload without a
+    /// lines: `whatsvoid:show` in, `whatsvoid:ok` out. Themes reload without a
     /// window. Unknown verbs are declined, and on Windows a wrong token gets
     /// no reply.
     #[test]
@@ -555,15 +556,15 @@ mod tests {
         ));
 
         // A launch of an older version.
-        assert_eq!(raw_request(&dir, "fastsapp:show", None), "fastsapp:ok\n");
+        assert_eq!(raw_request(&dir, "whatsvoid:show", None), "whatsvoid:ok\n");
         assert_eq!(
-            raw_request(&dir, "fastsapp:frobnicate", None),
-            "fastsapp!declined\n",
+            raw_request(&dir, "whatsvoid:frobnicate", None),
+            "whatsvoid!declined\n",
             "which an older copy reads as no answer"
         );
         #[cfg(not(unix))]
         assert_eq!(
-            raw_request(&dir, "fastsapp:show", Some(&"0".repeat(64))),
+            raw_request(&dir, "whatsvoid:show", Some(&"0".repeat(64))),
             "",
             "a wrong token is refused"
         );
@@ -580,7 +581,7 @@ mod tests {
         drop(first);
     }
 
-    /// `zapfast quit` against a copy from before the verb: one that declines
+    /// `whatsvoid quit` against a copy from before the verb: one that declines
     /// it is left running and reported as older, and nothing new starts.
     #[test]
     fn a_copy_that_declines_quit_is_reported_as_older() {

@@ -778,9 +778,9 @@ impl Downloadable for PhoneSticker {
 fn device_name() -> String {
     let host = crate::util::hostname();
     if host.is_empty() {
-        "ZapFast".to_owned()
+        "WhatsVoid".to_owned()
     } else {
-        format!("ZapFast ({host})")
+        format!("WhatsVoid ({host})")
     }
 }
 
@@ -913,7 +913,7 @@ pub async fn run(
     let privacy_snapshot =
         !privacy_confirmed && archive.chats().is_ok_and(|chats| !chats.is_empty());
     // A new link receives the phone's favorites and its "Keep chats archived"
-    // with its first sync; only an archive filled before ZapFast followed
+    // with its first sync; only an archive filled before WhatsVoid followed
     // them needs them replayed.
     let replayed = [
         stickers::FAVORITES_RECOVERED,
@@ -955,7 +955,7 @@ pub async fn run(
             && archive
                 .set_meta(contact_names::FIRST_NAMES_RECOVERED, "complete")
                 .is_ok());
-    // Only stars synced before ZapFast followed them were consumed unseen.
+    // Only stars synced before WhatsVoid followed them were consumed unseen.
     let stars_recovered = archive
         .meta(star_recovery::STARS_RECOVERED)
         .ok()
@@ -1318,13 +1318,13 @@ fn invite_error(error: &str) -> String {
 /// unconfirmed. A healthy sync answers well within this.
 const PRIVACY_GRACE: Duration = Duration::from_secs(10);
 
-/// How long ZapFast stays "available" after the window loses focus.
+/// How long WhatsVoid stays "available" after the window loses focus.
 const PRESENCE_LINGER: Duration = Duration::from_secs(10);
 
 /// The window owns every presence transition (#461). Left at the default
 /// `Automatic` policy, the client announces "available" whenever it connects
 /// or the push name syncs, so an account whose window sits in the tray still
-/// shows online and the phone holds back its own notifications. ZapFast
+/// shows online and the phone holds back its own notifications. WhatsVoid
 /// announces through `Command::SetOnline` instead.
 ///
 /// Public so the integration test in `tests/presence.rs` drives the same
@@ -1638,7 +1638,7 @@ struct Worker {
     favorites_pushing: bool,
     /// More favorite changes arrived while a push was running.
     favorites_again: bool,
-    /// The phone's favorites from before ZapFast followed them were replayed.
+    /// The phone's favorites from before WhatsVoid followed them were replayed.
     favorites_recovered: bool,
     /// That replay is running.
     favorites_recovering: bool,
@@ -1646,7 +1646,7 @@ struct Worker {
     first_names_recovered: bool,
     /// That replay is running.
     first_names_recovering: bool,
-    /// The phone's stars from before ZapFast followed them were replayed.
+    /// The phone's stars from before WhatsVoid followed them were replayed.
     stars_recovered: bool,
     /// That replay is running.
     stars_recovering: bool,
@@ -1904,7 +1904,7 @@ const PHONE_RANGE_LOOKBACK: usize = 20;
 
 /// The range WhatsApp checks before it archives or unarchives a chat on the
 /// phone: the chat's newest message. A phone left the chat in place when
-/// the change came without one. A row ZapFast invented (a local call entry,
+/// the change came without one. A row WhatsVoid invented (a local call entry,
 /// a disappearing-timer notice) was never sent under that id, so it gives its
 /// time but names no message, and a message without a time is treated as
 /// none.
@@ -4227,7 +4227,7 @@ impl Worker {
             }
             E::ClientOutdated(_) => {
                 self.set_status(LinkStatus::Failed(
-                    "WhatsApp rejected this version of ZapFast. Update the app".to_owned(),
+                    "WhatsApp rejected this version of WhatsVoid. Update the app".to_owned(),
                 ));
             }
             E::Messages(batch) => {
@@ -4310,7 +4310,7 @@ impl Worker {
                             .set_ephemeral(&chat, *expiration, timestamp)
                             .unwrap_or(false);
                         log::debug!(
-                            target: "zapfast::disappearing",
+                            target: "whatsvoid::disappearing",
                             "group timer update: duration={expiration}s timestamp={timestamp} accepted={accepted}"
                         );
                         if accepted {
@@ -5161,7 +5161,7 @@ impl Worker {
                         .set_ephemeral(&chat, expiration, timestamp)
                         .unwrap_or(false);
                     log::debug!(
-                        target: "zapfast::disappearing",
+                        target: "whatsvoid::disappearing",
                         "protocol timer update: duration={expiration}s timestamp={timestamp} fallback_timestamp={used_fallback} accepted={accepted}"
                     );
                     if accepted {
@@ -5178,7 +5178,7 @@ impl Worker {
                     }
                 } else {
                     log::debug!(
-                        target: "zapfast::disappearing",
+                        target: "whatsvoid::disappearing",
                         "protocol timer update missing expiration"
                     );
                 }
@@ -7183,7 +7183,7 @@ impl Worker {
                 self.refuse_blocked(command);
                 return;
             }
-            let error = "This conversation is read-only in ZapFast".to_owned();
+            let error = "This conversation is read-only in WhatsVoid".to_owned();
             if matches!(&command, Command::CreatePoll { .. }) {
                 self.emit(Event::PollCreated {
                     chat: chat.clone(),
@@ -8313,7 +8313,7 @@ impl Worker {
                 let Some(client) = self.client.clone() else {
                     self.emit(Event::InvitePreview {
                         code,
-                        result: Err("ZapFast is not connected to WhatsApp".to_owned()),
+                        result: Err("WhatsVoid is not connected to WhatsApp".to_owned()),
                     });
                     return;
                 };
@@ -8342,7 +8342,7 @@ impl Worker {
                 let Some(client) = self.client.clone() else {
                     self.emit(Event::InviteJoined {
                         code,
-                        result: Err("ZapFast is not connected to WhatsApp".to_owned()),
+                        result: Err("WhatsVoid is not connected to WhatsApp".to_owned()),
                     });
                     return;
                 };
@@ -8634,7 +8634,7 @@ impl Worker {
                         // The phone has cleared it; say so rather than leave
                         // the messages here looking as if nothing happened.
                         self.emit(Event::Error(
-                            "The phone cleared this chat, but ZapFast could not clear it here"
+                            "The phone cleared this chat, but WhatsVoid could not clear it here"
                                 .to_owned(),
                         ));
                     }
@@ -9841,7 +9841,7 @@ impl Worker {
             self.emit_chat(&job.0);
             if !reported_read_only {
                 self.emit(Event::Error(
-                    "This conversation is read-only in ZapFast".to_owned(),
+                    "This conversation is read-only in WhatsVoid".to_owned(),
                 ));
                 reported_read_only = true;
             }
@@ -11323,7 +11323,7 @@ impl Worker {
             }
             Err(_) => {
                 self.emit(Event::Error(
-                    "WhatsApp accepted the deletion, but ZapFast could not remove its copy. Local cleanup is saved for restart or reconnect".to_owned(),
+                    "WhatsApp accepted the deletion, but WhatsVoid could not remove its copy. Local cleanup is saved for restart or reconnect".to_owned(),
                 ));
                 RemovalHere::Failed
             }
@@ -13460,7 +13460,7 @@ fn whatsapp_audio_mime(mime: &str) -> Option<&'static str> {
 /// inline, and WhatsApp drops a video message in another container (a
 /// QuickTime `.mov`, WebM, MKV, AVI) without telling either side, so the
 /// recipient gets nothing (#553). Those go as documents and arrive as the
-/// original file; ZapFast does not transcode.
+/// original file; WhatsVoid does not transcode.
 fn whatsapp_video_mime(mime: &str) -> bool {
     mime == "video/mp4"
 }
@@ -14631,7 +14631,7 @@ fn ensure_message_secret(raw: Vec<u8>, secret: Option<&[u8]>) -> Vec<u8> {
 /// The newest row the archive holds for a chat: the point the phone is asked to
 /// clear or delete through. Its range carries that time and no message id, so a
 /// timer notice's own time is as good as a message's, and running to it keeps
-/// nothing ZapFast filed for itself behind. An archive that cannot be read
+/// nothing WhatsVoid filed for itself behind. An archive that cannot be read
 /// yields no boundary at all, because a guessed one would clear the phone past
 /// messages this device never saw, and the dialog would say both sides matched.
 fn clear_boundary(read: crate::archive::Result<Vec<Message>>) -> Option<i64> {
@@ -15583,7 +15583,7 @@ mod tests {
     #[test]
     fn attachment_staging_files_are_hidden_and_exclusive() {
         let directory = std::env::temp_dir().join(format!(
-            "zapfast-attachment-staging-{}",
+            "whatsvoid-attachment-staging-{}",
             rand::random::<u64>()
         ));
         std::fs::create_dir_all(&directory).expect("creates staging directory");
@@ -17243,7 +17243,7 @@ mod tests {
         client
             .persistence_manager()
             .process_command(whatsapp_rust::store::commands::DeviceCommand::SetPushName(
-                "ZapFast".to_owned(),
+                "WhatsVoid".to_owned(),
             ))
             .await;
         worker.client = Some(client);
@@ -17363,7 +17363,7 @@ mod tests {
     #[tokio::test]
     async fn downloads_use_the_chosen_folder_and_fall_back_to_the_cache() {
         let (mut worker, _events, _, _) = receipt_tests::worker();
-        let root = std::env::temp_dir().join(format!("zapfast-downloads-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("whatsvoid-downloads-{}", std::process::id()));
         let chosen = root.join("Downloads/WhatsApp");
         worker
             .handle_command(Command::SetDownloadFolder(Some(chosen.clone())))
@@ -17867,7 +17867,7 @@ mod tests {
 
     #[test]
     fn starting_over_keeps_the_old_archive_and_forgets_the_link() {
-        let root = std::env::temp_dir().join(format!("zapfast-start-over-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("whatsvoid-start-over-{}", std::process::id()));
         let dirs = crate::paths::AppDirs::under(&root);
         dirs.ensure().unwrap();
         std::fs::write(dirs.archive_db(), b"encrypted").unwrap();
@@ -19854,7 +19854,7 @@ mod receipt_tests {
         assert_eq!(id, "allowed");
         assert_eq!(job.0, PEER);
         let errors = std::iter::from_fn(|| events.try_recv().ok())
-            .filter(|event| matches!(event, Event::Error(reason) if reason == "This conversation is read-only in ZapFast"))
+            .filter(|event| matches!(event, Event::Error(reason) if reason == "This conversation is read-only in WhatsVoid"))
             .count();
         assert_eq!(errors, 1, "skipped jobs report one error per advance");
         assert_eq!(
@@ -20028,7 +20028,7 @@ mod receipt_tests {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let root =
-            std::env::temp_dir().join(format!("zapfast-worker-test-{}-{n}", std::process::id()));
+            std::env::temp_dir().join(format!("whatsvoid-worker-test-{}-{n}", std::process::id()));
         let worker = Worker {
             privacy_ready: true,
             privacy_confirmed: true,
@@ -22522,7 +22522,7 @@ mod receipt_tests {
         };
         worker.store_message(picture.clone(), None, None);
         let chat = PEER.to_owned();
-        let downloaded = std::path::PathBuf::from("/tmp/zapfast-photo.jpg");
+        let downloaded = std::path::PathBuf::from("/tmp/whatsvoid-photo.jpg");
         worker
             .archive
             .set_media_path(&chat, "photo", &downloaded)
@@ -22921,7 +22921,7 @@ mod receipt_tests {
         assert_eq!(newest.id, "theirs");
     }
 
-    /// The archive range names no id ZapFast invented: a timer notice gives
+    /// The archive range names no id WhatsVoid invented: a timer notice gives
     /// its time, like a local call entry, but no message key.
     #[test]
     fn archive_range_leaves_timer_notices_out() {
@@ -22942,7 +22942,7 @@ mod receipt_tests {
     fn the_archive_range_skips_a_timer_notice_at_the_end() {
         let (mut worker, _events, _inbox, _wa) = worker();
         worker.store_message(incoming("theirs", 100), None, None);
-        let mut notice = incoming("zapfast-timer-setting", 400);
+        let mut notice = incoming("whatsvoid-timer-setting", 400);
         notice.content = Content::DisappearingTimer { seconds: 86_400 };
         worker
             .archive
@@ -22951,7 +22951,7 @@ mod receipt_tests {
         assert!(
             worker
                 .archive
-                .message(PEER, "zapfast-timer-setting")
+                .message(PEER, "whatsvoid-timer-setting")
                 .expect("reads")
                 .is_some(),
             "the notice stays in the transcript"
@@ -23078,7 +23078,7 @@ mod receipt_tests {
         let archived = |worker: &Worker| worker.archive.chat(PEER).unwrap().unwrap().archived;
         worker.store_message(incoming("before", 100), None, None);
         worker.archive.set_archived_at(PEER, true, 200_000).unwrap();
-        // Kept archived, the default, as ZapFast always behaved.
+        // Kept archived, the default, as WhatsVoid always behaved.
         worker.store_message(incoming("kept", 300), None, None);
         assert!(archived(&worker));
 
@@ -23640,7 +23640,7 @@ mod receipt_tests {
     fn a_timer_protocol_timestamp_does_not_hide_a_later_delivered_message() {
         let (mut worker, _events, _inbox, _wa) = worker();
         worker.store_message(incoming("before-timer", 100), None, None);
-        let mut notice = incoming("zapfast-timer-setting", 400);
+        let mut notice = incoming("whatsvoid-timer-setting", 400);
         notice.content = Content::DisappearingTimer { seconds: 86_400 };
         worker
             .archive
@@ -23666,7 +23666,7 @@ mod receipt_tests {
     fn a_chat_read_does_not_use_a_timer_notice_as_its_read_position() {
         let (mut worker, _events, _inbox, _wa) = worker();
         worker.store_message(incoming("before-timer", 100), None, None);
-        let mut notice = incoming("zapfast-timer-setting", 400);
+        let mut notice = incoming("whatsvoid-timer-setting", 400);
         notice.content = Content::DisappearingTimer { seconds: 86_400 };
         worker
             .archive

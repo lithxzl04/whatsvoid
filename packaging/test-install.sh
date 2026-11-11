@@ -27,29 +27,29 @@ docker run --rm \
     set -- /packages/*."$FORMAT"
     test "$#" -eq 1
     test -f "$1"
-    mkdir -p /root/.config/zapfast
-    printf "%s\n" "preserve-existing-settings" > /root/.config/zapfast/fixture
+    mkdir -p /root/.config/whatsvoid
+    printf "%s\n" "preserve-existing-settings" > /root/.config/whatsvoid/fixture
     if [ "$FORMAT" = deb ]; then
       apt-get update
       DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$1"
-      dpkg-query -W zapfast
+      dpkg-query -W whatsvoid
     else
       dnf install -y --setopt=install_weak_deps=False "$1"
-      rpm -q zapfast
+      rpm -q whatsvoid
     fi
-    zapfast --version
+    whatsvoid --version
     /checks/check-runtime-libs
-    test -s /usr/share/applications/zapfast.desktop
-    test -s /usr/share/icons/hicolor/scalable/apps/zapfast.svg
-    grep -qx "Icon=zapfast" /usr/share/applications/zapfast.desktop
-    grep -qx "StartupWMClass=zapfast" /usr/share/applications/zapfast.desktop
-    test -s /usr/share/zapfast/omarchy/zapfast.json.tpl
-    test -x /usr/share/zapfast/omarchy/zapfast-theme
-    if [ "$FORMAT" = deb ]; then apt-get remove -y zapfast; else dnf remove -y zapfast; fi
-    test ! -e /usr/bin/zapfast
-    test ! -e /usr/share/applications/zapfast.desktop
-    test ! -e /usr/share/icons/hicolor/scalable/apps/zapfast.svg
-    test ! -e /usr/share/zapfast/omarchy/zapfast.json.tpl
-    test ! -e /usr/share/zapfast/omarchy/zapfast-theme
-    test "$(cat /root/.config/zapfast/fixture)" = preserve-existing-settings
+    test -s /usr/share/applications/whatsvoid.desktop
+    test -s /usr/share/icons/hicolor/scalable/apps/whatsvoid.svg
+    grep -qx "Icon=whatsvoid" /usr/share/applications/whatsvoid.desktop
+    grep -qx "StartupWMClass=whatsvoid" /usr/share/applications/whatsvoid.desktop
+    test -s /usr/share/whatsvoid/omarchy/whatsvoid.json.tpl
+    test -x /usr/share/whatsvoid/omarchy/whatsvoid-theme
+    if [ "$FORMAT" = deb ]; then apt-get remove -y whatsvoid; else dnf remove -y whatsvoid; fi
+    test ! -e /usr/bin/whatsvoid
+    test ! -e /usr/share/applications/whatsvoid.desktop
+    test ! -e /usr/share/icons/hicolor/scalable/apps/whatsvoid.svg
+    test ! -e /usr/share/whatsvoid/omarchy/whatsvoid.json.tpl
+    test ! -e /usr/share/whatsvoid/omarchy/whatsvoid-theme
+    test "$(cat /root/.config/whatsvoid/fixture)" = preserve-existing-settings
   '
