@@ -579,8 +579,9 @@ mod backend {
                 width: granted.width(),
                 height: granted.height(),
                 fps: chosen.fps,
-                pixel: pixel(granted.pixel_format())
-                    .ok_or_else(|| "the camera chose a format WhatsVoid does not read".to_owned())?,
+                pixel: pixel(granted.pixel_format()).ok_or_else(|| {
+                    "the camera chose a format WhatsVoid does not read".to_owned()
+                })?,
             };
             let fps = match capture.set_frame_interval(Fract::new(1, fps.max(1))) {
                 Ok(interval) => rate(&interval),

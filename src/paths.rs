@@ -479,7 +479,7 @@ mod tests {
 
     #[test]
     fn rename_preserves_session_archive_settings_and_cached_files() {
-        for name in ["whatsvoid", "fastwhatsapp"] {
+        for name in ["old", "older"] {
             let root = root(name);
             let old = AppDirs::under(&root.join(name));
             let new = AppDirs::under(&root.join("whatsvoid"));
@@ -519,9 +519,9 @@ mod tests {
     #[test]
     fn newest_data_wins_without_merging_archives() {
         let root = root("precedence");
-        let new = AppDirs::under(&root.join("whatsvoid"));
-        let recent = AppDirs::under(&root.join("whatsvoid"));
-        let oldest = AppDirs::under(&root.join("fastwhatsapp"));
+        let new = AppDirs::under(&root.join("new"));
+        let recent = AppDirs::under(&root.join("recent"));
+        let oldest = AppDirs::under(&root.join("oldest"));
         recent.ensure().unwrap();
         oldest.ensure().unwrap();
         std::fs::create_dir_all(&new.config).unwrap();

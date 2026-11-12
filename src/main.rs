@@ -1027,7 +1027,9 @@ mod tests {
             Cli::try_parse_from(["whatsvoid", "--demo-tour", "--demo-tour-delay", "5000"]).unwrap();
         assert_eq!(cli.demo_tour_delay, Some(5000));
         assert!(Cli::try_parse_from(["whatsvoid", "--demo-tour-delay", "5000"]).is_err());
-        assert!(Cli::try_parse_from(["whatsvoid", "--demo-tour", "--demo-page", "login",]).is_err());
+        assert!(
+            Cli::try_parse_from(["whatsvoid", "--demo-tour", "--demo-page", "login",]).is_err()
+        );
     }
 
     #[test]
@@ -1058,7 +1060,8 @@ mod tests {
         );
         assert_eq!(cli.demo_fps, Some(60));
         assert!(
-            Cli::try_parse_from(["whatsvoid", "--demo-tour", "--demo-tour-script", "other"]).is_err()
+            Cli::try_parse_from(["whatsvoid", "--demo-tour", "--demo-tour-script", "other"])
+                .is_err()
         );
         assert!(Cli::try_parse_from(["whatsvoid", "--demo-tour-script", "whats-new"]).is_err());
         assert!(Cli::try_parse_from(["whatsvoid", "--demo-tour", "--demo-fps", "30"]).is_err());

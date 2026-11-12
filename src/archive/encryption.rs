@@ -62,7 +62,11 @@ fn copy_archive_key_in(
         return Ok(());
     }
     let old_entry = store
-        .build("rocks.whatsvoid.WhatsVoid", &identity_for(old_parent)?, None)
+        .build(
+            "rocks.whatsvoid.WhatsVoid",
+            &identity_for(old_parent)?,
+            None,
+        )
         .map_err(keyring_error)
         .context("The OS keyring could not open WhatsVoid's archive key")?;
     let key = match old_entry.get_secret() {
@@ -83,11 +87,16 @@ fn copy_archive_key_in(
             return Ok(());
         }
         Err(error) => {
-            return Err(keyring_error(error)).context("Unlock your OS keyring and restart WhatsVoid");
+            return Err(keyring_error(error))
+                .context("Unlock your OS keyring and restart WhatsVoid");
         }
     };
     let new_entry = store
-        .build("rocks.whatsvoid.WhatsVoid", &identity_for(new_parent)?, None)
+        .build(
+            "rocks.whatsvoid.WhatsVoid",
+            &identity_for(new_parent)?,
+            None,
+        )
         .map_err(keyring_error)
         .context("The OS keyring could not open WhatsVoid's archive key")?;
     new_entry
