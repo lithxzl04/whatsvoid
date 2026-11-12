@@ -158,6 +158,13 @@
             );
             WHATSVOID_TEST_RTL_FONT = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans.ttf";
 
+            # nixpkgs' cargo setup hook makes -sys crates use system libraries
+            # (LIBSQLITE3_SYS_USE_PKG_CONFIG, OPENSSL_NO_VENDOR, ...). This crate
+            # bundles SQLCipher with a vendored OpenSSL so every platform uses
+            # one encryption provider, and no system SQLCipher is among this
+            # derivation's inputs: keep the bundled build.
+            dontCargoUseSystemLibs = true;
+
             # The vendored OpenSSL (through rusqlite's bundled SQLCipher) embeds
             # its build line, compiler path included, in the binary. The app
             # never runs it, but the text alone would keep the whole compiler
