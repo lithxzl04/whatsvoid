@@ -108,6 +108,9 @@
             libxcursor
             libxi
             libxrandr
+            # rfd's file chooser dlopens libdbus-1 to reach the desktop portal;
+            # without it every attachment picker falls back to zenity.
+            dbus
           ];
           whatsvoid = rustPlatform.buildRustPackage rec {
             pname = "whatsvoid";
