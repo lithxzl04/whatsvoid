@@ -220,7 +220,7 @@
 
             meta = {
               description = "Fast native WhatsApp client";
-              homepage = "https://github.com/crmne/zapfast";
+              homepage = "https://github.com/lithxzl04/whatsvoid";
               license = with pkgs.lib.licenses; [ mit gpl2Only ];
               mainProgram = "whatsvoid";
               # The flake publishes only aarch64-darwin. Older nixpkgs, for

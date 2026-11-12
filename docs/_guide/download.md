@@ -31,7 +31,7 @@ yay -S {{ name }}-git    # builds from the latest commit
 With [Nix](https://nixos.org), install from the flake:
 
 ```sh
-nix profile install github:crmne/whatsvoid
+nix profile install github:lithxzl04/whatsvoid
 ```
 
 NixOS configurations can add the repository as a flake input and include

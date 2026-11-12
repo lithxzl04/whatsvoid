@@ -118,9 +118,8 @@ jobs:
           name: macos-preview
           path: ${{ runner.temp }}/whatsvoid-*.png
 
-  # Linux releases build in Debian 12 for its older glibc (release.yml).
-  # Building here too catches a dependency that needs newer system
-  # libraries before a release tag does.
+  # Linux builds in Debian 12 for its older glibc. Building here too catches a
+  # dependency that needs newer system libraries before a release tag does.
   debian-12:
     name: compile (Debian 12)
     if: github.event_name != 'pull_request'

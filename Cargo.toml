@@ -5,8 +5,8 @@ edition = "2024"
 rust-version = "1.98"
 license = "MIT"
 description = "A native WhatsApp client built with Rust and egui, forked from ZapFast"
-homepage = "https://github.com/crmne/zapfast"
-repository = "https://github.com/crmne/zapfast"
+homepage = "https://github.com/lithxzl04/whatsvoid"
+repository = "https://github.com/lithxzl04/whatsvoid"
 keywords = ["whatsapp", "chat", "egui", "messaging"]
 categories = ["gui"]
 
@@ -218,7 +218,7 @@ fastframe-update = { git = "https://github.com/crmne/fastframe", tag = "v0.16.1"
 
 [patch.crates-io]
 # crmne/egui apps-0.36.2, shared with Spotifast, RekordFlash and TonePush: egui
-# 0.36.2 with right-to-left shaping and glyph clusters from crmne/whatsvoid#144
+# 0.36.2 with right-to-left shaping and glyph clusters from lithxzl04/whatsvoid#144
 # and digits shaped left to right in text without right-to-left letters (#184)
 # (emilk/egui#8577), egui's busy-loop fix (emilk/egui#8398), and eframe pacing
 # Wayland frames by the compositor's frame callbacks so a window the

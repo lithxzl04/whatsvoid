@@ -7,17 +7,24 @@
 <p align="center"><strong>WhatsApp, native and fast.</strong><br>A lightweight WhatsApp app for Linux, macOS, and Windows.</p>
 
 <p align="center">
-  <a href="https://zapfast.rocks/download/"><strong>Download</strong></a> ·
-  <a href="https://zapfast.rocks/getting-started/">Getting started</a> ·
-  <a href="https://zapfast.rocks/using-whatsvoid/">User guide</a> ·
+  <a href="#install"><strong>Build it</strong></a> ·
+  <a href="docs/_guide/getting-started.md">Getting started</a> ·
+  <a href="docs/_guide/using-whatsvoid.md">User guide</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
 <p align="center">
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/Built_with-Rust-00a884" alt="Built with Rust"></a>
-  <a href="https://zapfast.rocks/download/"><img src="https://img.shields.io/badge/Linux_%C2%B7_macOS_%C2%B7_Windows-24292f" alt="Linux, macOS, and Windows"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/Linux_%C2%B7_macOS_%C2%B7_Windows-24292f" alt="Linux, macOS, and Windows"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-00a884" alt="MIT license"></a>
+  <a href="https://github.com/crmne/zapfast"><img src="https://img.shields.io/badge/fork_of-ZapFast-00a884" alt="Fork of ZapFast"></a>
 </p>
+
+> **This is a fork.** WhatsVoid is a rebranded fork of
+> [ZapFast](https://github.com/crmne/zapfast) by Carmine Paolino, MIT licensed:
+> the app name, its packaging and its assets were renamed, and the flake was
+> made to build on a current nixpkgs. The rest is upstream's code. Upstream
+> ships signed builds of the original app; this fork publishes none.
 
 WhatsVoid is a WhatsApp client written in Rust with
 [egui](https://www.egui.rs) and [fastframe](https://fastframe.dev), the
@@ -26,7 +33,7 @@ companion device through
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) and has no browser
 engine. In our Linux test it opens in under a second and uses about 200 MB of
 idle RAM, against 1.13 GB for WhatsApp Web.
-[See the measurements](https://zapfast.rocks/benchmarks/).
+[See the measurements](docs/_reference/benchmarks.md).
 
 The interface is available in English, Chinese (Simplified and Traditional),
 Dutch, French, German, Indonesian, Italian, Portuguese (Brazil), Russian,
@@ -62,11 +69,10 @@ https://github.com/user-attachments/assets/2bf86b54-45fc-4add-8de7-c426c3cdad9b
 
 | Platform | Installation |
 |---|---|
-| **macOS** | `brew install --cask crmne/tap/whatsvoid`, or [download the Mac app](https://zapfast.rocks/download/#macos). |
-| **Arch Linux** | `yay -S whatsvoid-bin` |
-| **Windows** | Choose your build on the [Download page](https://zapfast.rocks/download/#windows). |
-| **Other Linux** | Find Nix, AppImage, and other options on the [Download page](https://zapfast.rocks/download/#linux). |
-| **From source** | Follow [Getting started](https://zapfast.rocks/getting-started/) for dependencies and commands. |
+| **Nix / NixOS** | In a clone: `nix build '.#default'`, then run `./result/bin/whatsvoid`, or `nix profile add '.#default'` to put it on your PATH with its desktop entry and icon. |
+| **Other Linux** | Build from source: `cargo build --release --locked` for the binary, or `cargo install --path .`. See [Getting started](docs/_guide/getting-started.md). |
+| **macOS and Windows** | Build from source; this fork publishes no prebuilt binaries. |
+| **Upstream app** | [ZapFast's releases](https://github.com/crmne/zapfast/releases) carry signed builds of the app this is forked from. |
 
 ## Link your phone
 
@@ -79,24 +85,26 @@ https://github.com/user-attachments/assets/2bf86b54-45fc-4add-8de7-c426c3cdad9b
 
 The link survives restarts, and your phone does not need to stay online to
 read what WhatsVoid has already stored. See
-[Getting started](https://zapfast.rocks/getting-started/) for the full
-walkthrough and [How it links](https://zapfast.rocks/how-it-links/) for the
-details.
+[Getting started](docs/_guide/getting-started.md) for the full walkthrough and
+[How it links](docs/_reference/how-it-links.md) for the details.
 
 ## Guides and help
 
-The complete guide lives at **[zapfast.rocks](https://zapfast.rocks/)**.
+The manual is in this repository under [`docs/`](docs/). It came from
+upstream, so it is written for ZapFast under its own name; the behaviour it
+describes is WhatsVoid's. Upstream's rendered copy is at
+**[zapfast.rocks](https://zapfast.rocks/)**.
 
 | You want to… | Read |
 |---|---|
-| Know what WhatsVoid does and does not do yet | [What is WhatsVoid?](https://zapfast.rocks/what-is-whatsvoid/) |
-| Link your phone or build from source | [Getting started](https://zapfast.rocks/getting-started/) |
-| Learn messages, stickers, polls, and shortcuts | [Using WhatsVoid](https://zapfast.rocks/using-whatsvoid/) |
-| Find settings, stored files, encryption, the app lock, and updates | [Settings and files](https://zapfast.rocks/settings-and-files/) |
-| Make your own theme | [Making a theme](https://zapfast.rocks/themes/) |
-| Understand what stays on this computer | [How it links](https://zapfast.rocks/how-it-links/) |
-| Understand account risk | [Account safety](https://zapfast.rocks/what-is-whatsvoid/#account-safety) |
-| Report a bug or propose a feature | Read [Contributing](CONTRIBUTING.md), then use the [issue forms](https://github.com/crmne/zapfast/issues/new/choose). |
+| Know what WhatsVoid does and does not do yet | [What is WhatsVoid?](docs/_guide/what-is-whatsvoid.md) |
+| Link your phone or build from source | [Getting started](docs/_guide/getting-started.md) |
+| Learn messages, stickers, polls, and shortcuts | [Using WhatsVoid](docs/_guide/using-whatsvoid.md) |
+| Find settings, stored files, encryption, the app lock, and updates | [Settings and files](docs/_reference/settings-and-files.md) |
+| Make your own theme | [Making a theme](docs/_reference/themes.md) |
+| Understand what stays on this computer | [How it links](docs/_reference/how-it-links.md) |
+| Understand account risk | [Account safety](docs/_guide/what-is-whatsvoid.md#account-safety) |
+| Report a bug or propose a feature | Read [Contributing](CONTRIBUTING.md), then use the [issue forms](https://github.com/lithxzl04/whatsvoid/issues/new/choose). |
 
 ## Contributing
 
@@ -143,7 +151,7 @@ Licensed under the [MIT License](LICENSE).
 
 <a href="https://www.star-history.com/?repos=crmne%2Fwhatsvoid&amp;type=date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=crmne/whatsvoid&amp;type=date&amp;theme=dark">
-    <img alt="WhatsVoid GitHub stars over time" src="https://api.star-history.com/chart?repos=crmne/whatsvoid&amp;type=date">
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=lithxzl04/whatsvoid&amp;type=date&amp;theme=dark">
+    <img alt="WhatsVoid GitHub stars over time" src="https://api.star-history.com/chart?repos=lithxzl04/whatsvoid&amp;type=date">
   </picture>
 </a>

@@ -1,5 +1,14 @@
 # Third-party notices
 
+## Upstream
+
+WhatsVoid is a rebranded fork of [ZapFast](https://github.com/crmne/zapfast),
+Copyright (c) 2026 Carmine Paolino, distributed under the MIT License (the
+`LICENSE` file at the repository root is upstream's, unchanged). All of the
+code, the documentation and the assets other than the names and the packaging
+were taken from that project; the changes in this fork are licensed the same
+way.
+
 ## Pidgin notification sounds
 
 `assets/sounds/receive.wav` and `assets/sounds/alert.wav`, built into WhatsVoid,

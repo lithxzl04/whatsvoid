@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Contribution and project scope
-    url: https://github.com/crmne/zapfast/blob/main/CONTRIBUTING.md
+    url: https://github.com/lithxzl04/whatsvoid/blob/main/CONTRIBUTING.md
     about: Check product boundaries and contribution requirements before opening an issue or pull request.
   - name: Documentation
-    url: https://zapfast.rocks
+    url: https://github.com/lithxzl04/whatsvoid/blob/main/docs/_guide/getting-started.md
     about: Install steps, settings, and where WhatsVoid keeps its files and logs.

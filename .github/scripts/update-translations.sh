@@ -9,5 +9,5 @@ crate=$(cargo metadata --format-version 1 --locked |
     grep -o '"manifest_path":"[^"]*fastframe-i18n/Cargo.toml"' | head -n1 |
     sed 's/^"manifest_path":"//; s/Cargo.toml"$//')
 exec "$crate/scripts/update-translations.sh" --package WhatsVoid --domain whatsvoid \
-    --bugs 'https://github.com/crmne/zapfast/issues/new?template=translation.yml' \
+    --bugs 'https://github.com/lithxzl04/whatsvoid/issues/new?template=translation.yml' \
     --keyword translated:2 --fuzzy-matching "$@"

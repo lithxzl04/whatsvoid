@@ -12,7 +12,7 @@ macOS, and Windows.
 Or build from source with a recent stable [Rust](https://rustup.rs):
 
 ```sh
-git clone https://github.com/crmne/zapfast whatsvoid
+git clone https://github.com/lithxzl04/whatsvoid whatsvoid
 cd whatsvoid
 cargo install --path .
 whatsvoid

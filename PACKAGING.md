@@ -7,7 +7,7 @@ Application assets and native recipes stay in `packaging/`.
 
 Version 0.13.0 introduces the WhatsVoid name and `whatsvoid` binary. Its AUR recipes
 provide and replace the corresponding WhatsVoid packages. The GitHub repository is
-`crmne/whatsvoid`, so source archives extract into `whatsvoid-VERSION`. Use the
+`lithxzl04/whatsvoid`, so source archives extract into `whatsvoid-VERSION`. Use the
 configuration from the matching tag to rebuild an older WhatsVoid release.
 Existing release files keep their original names.
 
