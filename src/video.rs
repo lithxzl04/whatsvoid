@@ -213,14 +213,14 @@ struct Sound {
 /// voice messages' pitch-keeping stretch, every channel kept: only a few
 /// thousand frames are held, never the rest of the track.
 struct Stretched {
-    stream: crate::timestretch::Stream<AacTrack>,
+    stream: crate::timestretch::Stream<SoundTrack>,
     channels: rodio::ChannelCount,
     rate: rodio::SampleRate,
     total: Duration,
 }
 
 impl Stretched {
-    fn new(track: AacTrack, factor: f32) -> Self {
+    fn new(track: SoundTrack, factor: f32) -> Self {
         let channels = rodio::Source::channels(&track);
         let rate = rodio::Source::sample_rate(&track);
         let total = track.total.div_f32(factor);
@@ -261,7 +261,7 @@ impl rodio::Source for Stretched {
 
 /// Queues `track` on `sink` at `speed`: as decoded at 1x, streamed through
 /// the stretch above it.
-fn queue_sound(sink: &rodio::Player, track: AacTrack, speed: f32) {
+fn queue_sound(sink: &rodio::Player, track: SoundTrack, speed: f32) {
     if speed > 1.0 {
         sink.append(Stretched::new(track, speed));
     } else {
@@ -320,32 +320,32 @@ fn sound_position(base: Duration, played: Duration, factor: f32) -> Duration {
     base + played.mul_f32(factor)
 }
 
-fn sound_decoder(path: &Path, from: Duration) -> Option<AacTrack> {
+fn sound_decoder(path: &Path, from: Duration) -> Option<SoundTrack> {
     // A video without a sound track stays quiet without a word. A sound
     // track that does not open, such as HE-AAC, is worth naming when a
     // video plays silently.
     let codec = sound_codec(path)?;
-    match AacTrack::open(path, from) {
+    match SoundTrack::open(path, from) {
         Ok(track) => Some(track),
         Err(error) => {
-            log::debug!("video plays without sound: its {codec} track did not open: {error}");
+            log::warn!("video plays without sound: its {codec} track did not open: {error}");
             None
         }
     }
 }
 
-/// The MP4's AAC sound track, read with `mp4` and decoded with symphonia's
-/// AAC decoder. rodio's own MP4 reader (symphonia 0.5's isomp4) refuses the
-/// sound of the videos WhatsApp sends, whose `esds` carries a custom
-/// SLConfigDescriptor (#265), so the track is read the way the picture is.
-struct AacTrack {
+/// The MP4's sound track, read with `mp4`: AAC decoded with symphonia's AAC
+/// decoder, Opus with libopus. rodio's own MP4 reader (symphonia 0.5's
+/// isomp4) refuses the sound of the videos WhatsApp sends, whose `esds`
+/// carries a custom SLConfigDescriptor (#265), so the track is read the way
+/// the picture is.
+struct SoundTrack {
     mp4: mp4::Mp4Reader<std::io::BufReader<std::fs::File>>,
     track: u32,
     /// The next sample to decode, numbered from 1.
     next: u32,
     count: u32,
-    decoder: symphonia::default::codecs::AacDecoder,
-    buffer: Option<symphonia::core::audio::SampleBuffer<f32>>,
+    codec: Codec,
     /// The decoded packet being played, interleaved, and how far it got.
     pending: Vec<f32>,
     at: usize,
@@ -356,22 +356,28 @@ struct AacTrack {
     total: Duration,
 }
 
-impl AacTrack {
-    fn open(path: &Path, from: Duration) -> Result<Self, String> {
+enum Codec {
+    Aac {
+        // Boxed: symphonia's decoder is some 22 KB, Opus's a pointer.
+        decoder: Box<symphonia::default::codecs::AacDecoder>,
+        buffer: Option<symphonia::core::audio::SampleBuffer<f32>>,
+    },
+    /// shortcut: always decoded as stereo, which covers mono and stereo Opus
+    /// but not multichannel (mapping family 1); read `dOps` if videos ever
+    /// carry more channels.
+    Opus(opus::Decoder),
+}
+
+/// Opus decodes at 48 kHz whatever rate it was made at.
+const OPUS_RATE: u32 = 48_000;
+/// The longest Opus packet: 120 ms at 48 kHz, in stereo.
+const OPUS_MAX_SAMPLES: usize = 5760 * 2;
+
+impl Codec {
+    /// The AAC decoder for `track` and its sampling rate.
+    fn aac(track: &mp4::Mp4Track) -> Result<(Self, u32), String> {
         use symphonia::core::codecs::{CODEC_TYPE_AAC, CodecParameters, Decoder, DecoderOptions};
 
-        let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-        let size = file.metadata().map_err(|error| error.to_string())?.len();
-        let mp4 = mp4::Mp4Reader::read_header(std::io::BufReader::new(file), size)
-            .map_err(|error| error.to_string())?;
-        let track = mp4
-            .tracks()
-            .values()
-            .find(|track| track.track_type().ok() == Some(mp4::TrackType::Audio))
-            .ok_or("no sound track")?;
-        if track.media_type().ok() != Some(mp4::MediaType::AAC) {
-            return Err("not AAC".to_owned());
-        }
         let config = &track
             .trak
             .mdia
@@ -410,6 +416,43 @@ impl AacTrack {
         let decoder =
             symphonia::default::codecs::AacDecoder::try_new(&params, &DecoderOptions::default())
                 .map_err(|error| error.to_string())?;
+        Ok((
+            Self::Aac {
+                decoder: Box::new(decoder),
+                buffer: None,
+            },
+            rate,
+        ))
+    }
+}
+
+impl SoundTrack {
+    fn open(path: &Path, from: Duration) -> Result<Self, String> {
+        let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+        let size = file.metadata().map_err(|error| error.to_string())?.len();
+        let mp4 = mp4::Mp4Reader::read_header(std::io::BufReader::new(file), size)
+            .map_err(|error| error.to_string())?;
+        let track = mp4
+            .tracks()
+            .values()
+            .find(|track| track.track_type().ok() == Some(mp4::TrackType::Audio))
+            .ok_or("no sound track")?;
+        let (codec, rate) = match track.media_type() {
+            Ok(mp4::MediaType::AAC) => Codec::aac(track)?,
+            Ok(other) => return Err(format!("{other} is not a sound codec")),
+            // `mp4` keeps no sample entry it does not know, and Opus's is one
+            // of them; WhatsApp sends no other such sound. A track that is
+            // not Opus fails on its first packet below.
+            Err(_) => (
+                Codec::Opus(
+                    opus::Decoder::new(OPUS_RATE, opus::Channels::Stereo)
+                        .map_err(|error| error.to_string())?,
+                ),
+                OPUS_RATE,
+            ),
+        };
+        // The edit list's start is Opus's pre-skip, so `ticks` drops the
+        // encoder's priming samples along with what comes before `from`.
         let timeline = Timeline::of(track);
         // A packet's sound overlaps the one before it, so decoding starts a
         // packet early and drops what comes before `from`.
@@ -427,8 +470,7 @@ impl AacTrack {
             total: track.duration(),
             mp4,
             next: first,
-            decoder,
-            buffer: None,
+            codec,
             pending: Vec::new(),
             at: 0,
             skip: 0,
@@ -459,32 +501,51 @@ impl AacTrack {
                 }
             };
             self.next += 1;
-            let packet = symphonia::core::formats::Packet::new_from_slice(
-                self.track,
-                sample.start_time,
-                u64::from(sample.duration),
-                &sample.bytes,
-            );
-            let decoded = match self.decoder.decode(&packet) {
-                Ok(decoded) => decoded,
-                Err(symphonia::core::errors::Error::DecodeError(_)) => continue,
-                Err(error) => {
-                    log::debug!("video sound stopped: {error}");
-                    return false;
-                }
-            };
-            let channels = u16::try_from(decoded.spec().channels.count()).unwrap_or(0);
-            self.channels = rodio::ChannelCount::new(channels).unwrap_or(rodio::ChannelCount::MIN);
-            let buffer = self.buffer.get_or_insert_with(|| {
-                symphonia::core::audio::SampleBuffer::new(
-                    decoded.capacity() as u64,
-                    *decoded.spec(),
-                )
-            });
-            buffer.copy_interleaved_ref(decoded);
             self.pending.clear();
-            self.pending.extend_from_slice(buffer.samples());
             self.at = 0;
+            match &mut self.codec {
+                Codec::Aac { decoder, buffer } => {
+                    let packet = symphonia::core::formats::Packet::new_from_slice(
+                        self.track,
+                        sample.start_time,
+                        u64::from(sample.duration),
+                        &sample.bytes,
+                    );
+                    let decoded = match decoder.decode(&packet) {
+                        Ok(decoded) => decoded,
+                        Err(symphonia::core::errors::Error::DecodeError(_)) => continue,
+                        Err(error) => {
+                            log::debug!("video sound stopped: {error}");
+                            return false;
+                        }
+                    };
+                    let channels = u16::try_from(decoded.spec().channels.count()).unwrap_or(0);
+                    self.channels =
+                        rodio::ChannelCount::new(channels).unwrap_or(rodio::ChannelCount::MIN);
+                    let buffer = buffer.get_or_insert_with(|| {
+                        symphonia::core::audio::SampleBuffer::new(
+                            decoded.capacity() as u64,
+                            *decoded.spec(),
+                        )
+                    });
+                    buffer.copy_interleaved_ref(decoded);
+                    self.pending.extend_from_slice(buffer.samples());
+                }
+                Codec::Opus(decoder) => {
+                    self.pending.resize(OPUS_MAX_SAMPLES, 0.0);
+                    let frames = match decoder.decode_float(&sample.bytes, &mut self.pending, false)
+                    {
+                        Ok(frames) => frames,
+                        Err(error) => {
+                            log::debug!("video sound skipped an Opus packet: {error}");
+                            self.pending.clear();
+                            continue;
+                        }
+                    };
+                    self.pending.truncate(frames * 2);
+                    self.channels = rodio::ChannelCount::new(2).unwrap_or(rodio::ChannelCount::MIN);
+                }
+            }
             if !self.pending.is_empty() {
                 return true;
             }
@@ -493,7 +554,7 @@ impl AacTrack {
     }
 }
 
-impl Iterator for AacTrack {
+impl Iterator for SoundTrack {
     type Item = rodio::Sample;
 
     fn next(&mut self) -> Option<rodio::Sample> {
@@ -517,7 +578,7 @@ impl Iterator for AacTrack {
     }
 }
 
-impl rodio::Source for AacTrack {
+impl rodio::Source for SoundTrack {
     fn current_span_len(&self) -> Option<usize> {
         None
     }
@@ -2117,6 +2178,37 @@ mod tests {
         let frames = decoder.by_ref().count() / channels;
         let sound = Duration::from_secs_f64(frames as f64 / f64::from(rate));
         assert!(sound > Duration::from_millis(2900), "got {sound:?}");
+    }
+
+    /// WhatsApp's newer videos carry Opus sound, a sample entry `mp4` does
+    /// not parse; they played silently while only AAC was decoded.
+    #[test]
+    fn an_opus_sound_track_plays_its_whole_sound_and_seeks() {
+        let opus = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/video/opus.mp4"
+        ));
+        let whole = sound_decoder(opus, Duration::ZERO).expect("the Opus sound opens");
+        assert_eq!(rodio::Source::sample_rate(&whole).get(), 48_000);
+        assert_eq!(rodio::Source::channels(&whole).get(), 2);
+        let frames = whole.count() / 2;
+        let sound = Duration::from_secs_f64(frames as f64 / 48_000.0);
+        assert!(
+            sound > Duration::from_millis(2900) && sound < Duration::from_millis(3100),
+            "got {sound:?}"
+        );
+        let rest = sound_decoder(opus, Duration::from_secs(1)).unwrap().count() / 2;
+        let missing = (frames - rest) as f64 / 48_000.0;
+        assert!(
+            (missing - 1.0).abs() < 0.05,
+            "a second in left {missing} s less"
+        );
+        // The picture is untouched by the sound's codec.
+        assert!(
+            collect(opus, Duration::ZERO)
+                .iter()
+                .any(|delivery| matches!(delivery, Delivery::Frame(..)))
+        );
     }
 
     #[test]
