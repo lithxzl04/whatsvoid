@@ -82,6 +82,8 @@ features:
 <style>
   .hero-film {
     display: block;
+    /* The film's box before its metadata arrives, so nothing moves. */
+    aspect-ratio: 16 / 9;
     background: #0b141a;
   }
   .sibling {
