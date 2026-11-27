@@ -8743,6 +8743,7 @@ impl App {
             Action::PlayVideoWhenDownloaded(message) => {
                 self.voice_chat = None;
                 self.voice_wanted = None;
+                self.cancel_sticker_sound();
                 self.video_wanted = self.open_chat.clone().map(|chat| (chat, message));
             }
             Action::SeekVideo { message, fraction } => self.video.seek(&message, fraction),
@@ -9825,6 +9826,7 @@ impl App {
                 self.player.stop();
                 self.voice_chat = None;
                 self.voice_wanted = None;
+                self.cancel_sticker_sound();
                 self.video
                     .toggle(&crate::status::video_key(&sender, &id), &path);
             }
@@ -11165,6 +11167,7 @@ impl App {
         self.player.stop();
         self.voice_chat = None;
         self.voice_wanted = None;
+        self.cancel_sticker_sound();
         let starting = self.video.message() != Some(message.as_str());
         self.video.toggle(&message, &path);
         self.video_chat = Some(chat.clone());
@@ -11220,6 +11223,9 @@ impl App {
         let Some(chat) = self.open_chat.clone() else {
             return;
         };
+        // A clip already loaded only resumes below, never reaching
+        // `play_video`.
+        self.cancel_sticker_sound();
         // A motion photo's clip plays over its photo, which stays the item.
         let photo = self
             .conversations
@@ -11405,8 +11411,14 @@ impl App {
         let Some(chat) = self.open_chat.clone() else {
             return;
         };
-        // A sticker's sound is not part of a run of voice messages.
-        if self.voice_is_sticker(finished) {
+        // A sticker's sound is not part of a run of voice messages, and one
+        // still downloading was asked for after the clip that just ended.
+        if self.voice_is_sticker(finished)
+            || self
+                .motion_playing
+                .as_ref()
+                .is_some_and(|(chat, message)| self.is_sticker_sound(chat, message))
+        {
             return;
         }
         if self.voice_chat.as_ref() != Some(&chat) {
@@ -26251,6 +26263,144 @@ mod tests {
             vec![sticker, message(chat, "voice", 2)];
         assert_eq!(app.voice_speed_for(Some("sticker")), 1.0);
         assert_eq!(app.voice_speed_for(Some("voice")), 2.0);
+    }
+
+    /// An app in a chat with a sound sticker whose sound is downloading,
+    /// asked for by a click on its speaker.
+    fn sticker_sound_pending(chat: &str, rows: Vec<Message>) -> (App, egui::Context) {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.chats.push(Chat::new(chat.into(), "Ada".into()));
+        app.open_chat(chat.into());
+        let mut sticker = message(chat, "sticker", 10);
+        sticker.content = Content::Sticker {
+            media: Media {
+                mime: "image/webp".into(),
+                size: 1,
+                width: None,
+                height: None,
+                album: None,
+                path: None,
+                state: MediaState::Idle,
+            },
+            animated: false,
+            audio: Some(Default::default()),
+        };
+        let conversation = app.conversations.entry(chat.into()).or_default();
+        conversation.merge(rows, false);
+        conversation.merge(vec![sticker], false);
+        app.apply(
+            Action::ToggleMotion {
+                chat: chat.into(),
+                message: "sticker".into(),
+            },
+            &ctx,
+        );
+        app.actions.clear();
+        (app, ctx)
+    }
+
+    /// Playback the reader starts while a sticker's sound downloads wins: the
+    /// sound landing afterwards does not cut it off.
+    #[test]
+    fn playback_started_after_a_sticker_sound_was_asked_for_keeps_playing() {
+        let chat = "1@s.whatsapp.net";
+        let lands = |app: &mut App| {
+            app.apply_backend_event(
+                Event::Motion {
+                    chat: chat.into(),
+                    message: "sticker".into(),
+                    result: Ok("sound.ogg".into()),
+                },
+                true,
+            );
+            !app.actions
+                .iter()
+                .any(|action| matches!(action, Action::PlayVoice { .. }))
+        };
+        let later = [
+            (
+                "a chat video",
+                Action::PlayVideo {
+                    message: "clip".into(),
+                    path: "chat/clip.mp4".into(),
+                },
+            ),
+            (
+                "a video still downloading",
+                Action::PlayVideoWhenDownloaded("clip".into()),
+            ),
+            (
+                "a Status video",
+                Action::PlayStatusVideo {
+                    sender: "15550002222@s.whatsapp.net".into(),
+                    id: "update".into(),
+                    path: "status/update.mp4".into(),
+                },
+            ),
+        ];
+        for (what, action) in later {
+            let (mut app, ctx) = sticker_sound_pending(chat, Vec::new());
+            app.apply(action, &ctx);
+            assert!(lands(&mut app), "{what} was cut off");
+        }
+
+        // A clip already playing, paused, then opened large resumes without
+        // starting over, which `play_video` alone would not see.
+        let (mut app, ctx) = sticker_sound_pending(chat, Vec::new());
+        app.motion_playing = None;
+        app.apply(
+            Action::PlayVideo {
+                message: "clip".into(),
+                path: "chat/clip.mp4".into(),
+            },
+            &ctx,
+        );
+        app.apply(
+            Action::ToggleMotion {
+                chat: chat.into(),
+                message: "sticker".into(),
+            },
+            &ctx,
+        );
+        app.actions.clear();
+        app.apply(
+            Action::ExpandVideo {
+                message: "clip".into(),
+                path: "chat/clip.mp4".into(),
+            },
+            &ctx,
+        );
+        app.actions.clear();
+        assert!(lands(&mut app), "the resumed clip was cut off");
+
+        // Without anything newer, the sound still plays when it lands.
+        let (mut app, _ctx) = sticker_sound_pending(chat, Vec::new());
+        assert!(!lands(&mut app), "the sound asked for plays");
+    }
+
+    /// A voice message ending while a sticker's sound downloads does not
+    /// start the next one: the sound was asked for after it.
+    #[test]
+    fn a_voice_run_does_not_carry_on_over_a_sticker_sound_asked_for() {
+        let chat = "1@s.whatsapp.net";
+        let (mut app, _ctx) = sticker_sound_pending(
+            chat,
+            vec![
+                voice(chat, "first", 1, Some("first.ogg")),
+                voice(chat, "second", 2, Some("second.ogg")),
+            ],
+        );
+        app.played_told.insert("first".into());
+        app.voice_chat = Some(chat.into());
+        app.continue_voice("first");
+        assert!(app.voice_wanted.is_none());
+        assert!(
+            !app.actions
+                .iter()
+                .any(|action| matches!(action, Action::PlayVoice { .. }))
+        );
+        assert!(app.motion_playing.is_some(), "the sound stays asked for");
     }
 
     #[test]
