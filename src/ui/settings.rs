@@ -2067,49 +2067,89 @@ fn privacy_control(ui: &mut egui::Ui, app: &mut App, kind: PrivacyKind) {
                     }
                 });
             theme::reveal_focus(&response.response);
-            let rect = response.response.rect;
-            let text = widgets::line(
+            combo_value(
                 ui,
+                &response.response,
+                &palette,
+                &kind.label(locale),
                 &selected,
-                theme::regular(14.0),
-                palette.text,
-                rect.width() - 36.0,
-                1,
             );
-            text.paint(
-                ui,
-                egui::pos2(rect.left() + 8.0, rect.center().y - text.size().y / 2.0),
-                palette.text,
-            );
-            response.response.widget_info(|| {
-                let mut info = egui::WidgetInfo::labeled(
-                    egui::WidgetType::ComboBox,
-                    ui.is_enabled(),
-                    kind.label(locale),
-                );
-                info.current_text_value = Some(selected.to_string());
-                info
-            });
         });
     });
 }
 
-/// Settings > Privacy > Status: the account's choice, which opens the
-/// three choices on a click.
+/// Paints `value` over a privacy row's combo-shaped control, left-aligned
+/// and cut short with an ellipsis, and names the control `label` for
+/// screen readers.
+fn combo_value(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    palette: &Palette,
+    label: &str,
+    value: &str,
+) {
+    let rect = response.rect;
+    let text = widgets::line(
+        ui,
+        value,
+        theme::regular(14.0),
+        palette.text,
+        rect.width() - 36.0,
+        1,
+    );
+    text.paint(
+        ui,
+        pos2(rect.left() + 8.0, rect.center().y - text.size().y / 2.0),
+        palette.text,
+    );
+    response.widget_info(|| {
+        let mut info =
+            egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, ui.is_enabled(), label);
+        info.current_text_value = Some(value.to_owned());
+        info
+    });
+}
+
+/// Settings > Privacy > Status: the account's choice, drawn like the other
+/// rows' combos but opening the audience dialog on a click.
 fn status_privacy_control(ui: &mut egui::Ui, app: &mut App) {
+    let palette = app.palette;
     let locale = app.locale;
     let shown = status_privacy_label(locale, app.status_privacy.as_ref());
     ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-        let response = ui.add(
-            egui::Button::new(egui::RichText::new(shown.as_str()))
-                .truncate()
-                .min_size(egui::vec2(220.0_f32.min(ui.available_width()), 28.0)),
-        );
+        let response = ui
+            .add(egui::Button::new(" ").min_size(vec2(220.0_f32.min(ui.available_width()), 28.0)));
         theme::reveal_focus(&response);
-        if response
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        {
+        // egui's combo triangle, placed as `ComboBox` places it:
+        // `paint_default_icon` is private.
+        let visuals = ui.style().interact(&response);
+        let icon = egui::Align2::RIGHT_CENTER
+            .align_size_within_rect(
+                Vec2::splat(ui.spacing().icon_width),
+                response.rect.shrink2(ui.spacing().button_padding),
+            )
+            .expand(visuals.expansion);
+        let triangle = Rect::from_center_size(
+            icon.center(),
+            vec2(icon.width() * 0.7, icon.height() * 0.45),
+        );
+        ui.painter().add(egui::Shape::convex_polygon(
+            vec![
+                triangle.left_top(),
+                triangle.right_top(),
+                triangle.center_bottom(),
+            ],
+            visuals.fg_stroke.color,
+            Stroke::NONE,
+        ));
+        combo_value(
+            ui,
+            &response,
+            &palette,
+            &crate::i18n::pgettext(locale, "privacy", "Status"),
+            &shown,
+        );
+        if response.clicked() {
             app.actions.push(Action::EditStatusPrivacy);
         }
     });

@@ -10863,6 +10863,25 @@ mod tests {
         press_at(app, ctx, pos);
     }
 
+    /// Settings > Privacy > Status reads as the other privacy rows do: a
+    /// combo named for the row, not a button named for its value.
+    #[test]
+    fn the_status_privacy_row_is_a_combo_like_its_neighbours() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("settings-search=Status"));
+        render(&mut app, &ctx);
+        ctx.enable_accesskit();
+        let nodes = accessible_nodes(&mut app, &ctx, Vec::new());
+        assert!(
+            nodes
+                .iter()
+                .any(|(name, role, _)| name == "Status" && *role == egui::accesskit::Role::ComboBox),
+            "{nodes:?}"
+        );
+    }
+
     fn new_group_dialog() -> (App, egui::Context) {
         let mut app = app();
         app.backend.record_demo_commands();
