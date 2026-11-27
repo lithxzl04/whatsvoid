@@ -28,6 +28,7 @@ pub mod picker;
 pub mod polls;
 pub mod rail;
 pub mod settings;
+pub mod status;
 pub mod update;
 mod voice_bar;
 pub mod widgets;
@@ -137,6 +138,7 @@ fn list_pane_only(app: &App) -> bool {
     match app.page {
         Page::Chats => app.current_chat().is_none(),
         Page::Calls => app.current_chat().is_none() || !app.call_picked(),
+        Page::Status => app.status_view.is_none(),
         Page::Settings | Page::Wallpaper => false,
     }
 }
@@ -160,7 +162,7 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
     // too little room for it and the conversation, the list and the rail
     // step aside while the panel is open. The Calls tab's history needs the
     // full list pane: only the chats collapse into the rail's avatars.
-    let full_list = app.sidebar_mode() == SidebarDisplayMode::Expanded || app.page == Page::Calls;
+    let full_list = full_list(app);
     let mut list_width = chats::compact_width(ui.ctx());
     if full_list {
         list_width += app.settings.sidebar_width;
@@ -197,6 +199,7 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
                     banner(app, ui);
                     calls::show(app, ui);
                 }
+                Page::Status => status::show(app, ui),
                 Page::Wallpaper => settings::wallpaper_show(app, ui),
             }
         });
@@ -206,6 +209,13 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
     if let Some(region) = info_overlay {
         info::show_overlay(app, ui.ctx(), region);
     }
+}
+
+/// Whether the list pane is shown whole: always while it holds a tab's own
+/// list (Calls, Status), which the rail's chat avatars cannot stand in for.
+fn full_list(app: &App) -> bool {
+    app.sidebar_mode() == SidebarDisplayMode::Expanded
+        || matches!(app.page, Page::Calls | Page::Status)
 }
 
 /// What a narrow window shows: the chat list, or what was opened from it.
@@ -852,7 +862,7 @@ pub fn macos_title_strip(app: &App, ctx: &egui::Context) -> bool {
     {
         return false;
     }
-    let full_list = app.sidebar_mode() == SidebarDisplayMode::Expanded || app.page == Page::Calls;
+    let full_list = full_list(app);
     // The info panel can push the rail aside, as `main_view` decides.
     let crowded = app.info_visible()
         && ctx.content_rect().width() - chats::compact_width(ctx)

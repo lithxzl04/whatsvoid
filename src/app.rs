@@ -3070,6 +3070,17 @@ impl App {
     }
 
     /// Resolves the chat-list title.
+    /// The one message the Forward dialog holds, if it holds one.
+    pub fn forwarding_one(&self) -> Option<&Message> {
+        let Some(Dialog::Forward { chat, messages }) = &self.dialog else {
+            return None;
+        };
+        let [id] = messages.as_slice() else {
+            return None;
+        };
+        self.conversations.get(chat)?.message(id)
+    }
+
     pub fn chat_title(&self, chat: &Chat) -> String {
         if chat.is_group()
             && (chat.name.trim().is_empty() || (chat.name == "Group" && !chat.group_subject_known))
@@ -3736,6 +3747,85 @@ impl App {
                     // A failed measurement leaves the last numbers in place.
                     if stats.is_some() {
                         self.storage_stats = stats;
+                    }
+                }
+            }
+            Event::Statuses(mut items) => {
+                // A download in flight or failed outlives the refresh.
+                for item in &mut items {
+                    let old = crate::status::media_of(&mut self.statuses, &item.sender, &item.id)
+                        .cloned();
+                    if let (Some(media), Some(old)) = (crate::status::media_mut(item), old)
+                        && media.path.is_none()
+                    {
+                        media.state = old.state;
+                    }
+                }
+                self.statuses = items;
+            }
+            Event::StatusAudience(audience) => {
+                self.status_privacy = Some(audience.clone());
+                // Offered once, and never over a choice already made.
+                if let Some(edit) = self.status_privacy_edit.as_mut()
+                    && edit.audience.is_none()
+                {
+                    edit.audience = audience.clone();
+                }
+                if let Some(compose) = self.status_compose.as_mut()
+                    && compose.audience.is_none()
+                {
+                    compose.audience = audience;
+                }
+            }
+            Event::StatusPrivacySaved(result) => match result {
+                Ok(()) => {
+                    self.status_privacy_edit = None;
+                    if matches!(self.dialog, Some(Dialog::StatusPrivacy)) && !self.events_hidden {
+                        self.dialog = None;
+                    }
+                }
+                Err(error) => {
+                    if let Some(edit) = self.status_privacy_edit.as_mut() {
+                        edit.saving = false;
+                    }
+                    if !self.events_hidden {
+                        self.toast_error(error);
+                    }
+                }
+            },
+            Event::StatusMediaPicked(path) => {
+                if let Some(compose) = self.status_compose.as_mut() {
+                    compose.draft.media = Some(path);
+                }
+            }
+            Event::StatusMutes(ids) => self.status_mutes = ids.into_iter().collect(),
+            Event::StatusPublished(result) => match result {
+                Ok(()) => {
+                    self.status_compose = None;
+                    if !self.events_hidden {
+                        self.toast(crate::i18n::gettext(self.locale, "Status posted"));
+                    }
+                }
+                Err(error) => {
+                    if let Some(compose) = self.status_compose.as_mut() {
+                        compose.posting = false;
+                    }
+                    if !self.events_hidden {
+                        self.toast_error(error);
+                    }
+                }
+            },
+            Event::StatusMedia { sender, id, result } => {
+                if let Some(media) = crate::status::media_of(&mut self.statuses, &sender, &id) {
+                    match result {
+                        Ok(path) => {
+                            media.path = Some(path);
+                            media.state = MediaState::Idle;
+                        }
+                        Err(error) => {
+                            log::debug!("a status download failed: {error}");
+                            media.state = MediaState::Failed(error);
+                        }
                     }
                 }
             }
@@ -7443,6 +7533,7 @@ impl App {
                 // announces it: read it again whenever Settings opens.
                 if page == Page::Settings && self.page != Page::Settings && self.is_connected() {
                     self.backend.send(Command::FetchAccountPrivacy);
+                    self.backend.send(Command::LoadStatusAudience);
                 }
                 // The cache grows with every download: measure it again
                 // whenever Settings opens.
@@ -7462,6 +7553,10 @@ impl App {
                     // The rail's destinations take turns: Calls replaces the
                     // starred messages as it replaces the chats.
                     self.show_starred = false;
+                }
+                // Status opens on its list, never midway through an update.
+                if page == Page::Status && self.page != Page::Status {
+                    self.status_view = None;
                 }
                 // Typed passwords do not wait in a form nobody sees.
                 if page != Page::Settings && !self.app_lock.checking() {
@@ -9567,6 +9662,135 @@ impl App {
                 self.close_info();
                 self.refocus_composer(ctx);
             }
+            Action::OpenStatus { sender, id } => {
+                // Opened again after a failed download, it tries once more.
+                if let Some(media) = crate::status::media_of(&mut self.statuses, &sender, &id)
+                    && matches!(media.state, MediaState::Failed(_))
+                {
+                    media.state = MediaState::Idle;
+                }
+                // The walk keeps the order it opened with.
+                let authors = match &self.status_view {
+                    Some(open) => open.authors.clone(),
+                    None => crate::status::walk(&self.statuses),
+                };
+                if let Some(item) = self
+                    .statuses
+                    .iter_mut()
+                    .find(|item| item.sender == sender && item.id == id)
+                    && !item.own
+                    && !item.seen
+                {
+                    item.seen = true;
+                    self.backend.send(Command::SeeStatus {
+                        sender: sender.clone(),
+                        id: id.clone(),
+                    });
+                }
+                let mut view = crate::status::Viewing::new(&sender, &id);
+                view.authors = authors;
+                self.status_view = Some(view);
+                self.status_compose = None;
+            }
+            Action::CloseStatus => self.status_view = None,
+            Action::ComposeStatus => {
+                if self.status_compose.is_none() {
+                    // The viewer gives way, and its video stops with it.
+                    self.status_view = None;
+                    self.status_compose = Some(crate::status::Compose::new());
+                    self.backend.send(Command::LoadStatusAudience);
+                }
+            }
+            Action::CloseCompose => self.status_compose = None,
+            Action::EditStatusPrivacy => {
+                self.status_privacy_edit = Some(crate::status::PrivacyEdit {
+                    audience: self.status_privacy.clone().flatten(),
+                    ..Default::default()
+                });
+                self.dialog = Some(Dialog::StatusPrivacy);
+                self.backend.send(Command::LoadStatusAudience);
+            }
+            Action::SaveStatusPrivacy => {
+                let ready = self.status_privacy_edit.as_mut().and_then(|edit| {
+                    let audience = edit.audience.clone()?;
+                    if edit.saving || !crate::status::privacy_complete(&audience) {
+                        return None;
+                    }
+                    edit.saving = true;
+                    Some(audience)
+                });
+                if let Some(audience) = ready {
+                    self.backend.send(Command::SetStatusPrivacy(audience));
+                }
+            }
+            Action::ForwardToStatus => {
+                let draft = match self
+                    .forwarding_one()
+                    .map(|message| crate::status::forwarded_draft(&message.content))
+                {
+                    Some(Ok(draft)) if draft.media.as_ref().is_none_or(|path| path.exists()) => {
+                        draft
+                    }
+                    Some(Err(reason)) => {
+                        self.toast_error(reason);
+                        return;
+                    }
+                    _ => {
+                        self.toast_error("Download it first");
+                        return;
+                    }
+                };
+                self.dialog = None;
+                self.forward_recipients.clear();
+                self.forward_search.clear();
+                self.forward_reviewing = false;
+                self.selection = None;
+                self.apply(Action::Open(Page::Status), ctx);
+                self.status_view = None;
+                let mut compose = crate::status::Compose::new();
+                compose.draft = draft;
+                self.status_compose = Some(compose);
+                self.backend.send(Command::LoadStatusAudience);
+            }
+            Action::PickStatusMedia => self.backend.send(Command::PickStatusMedia),
+            Action::PublishStatus => {
+                let ready = self.status_compose.as_mut().and_then(|compose| {
+                    let audience = compose.audience.clone()?;
+                    if compose.posting || compose.unfinished().is_some() {
+                        return None;
+                    }
+                    compose.posting = true;
+                    Some((compose.draft.clone(), audience))
+                });
+                if let Some((draft, audience)) = ready {
+                    self.backend
+                        .send(Command::PublishStatus { draft, audience });
+                }
+            }
+            Action::DeleteStatus { id } => {
+                self.dialog = None;
+                self.backend.send(Command::DeleteStatus { id });
+            }
+            Action::MuteStatus { sender, muted } => {
+                self.backend.send(Command::MuteStatus { id: sender, muted });
+            }
+            Action::PlayStatusVideo { sender, id, path } => {
+                // One sound at a time, as for a chat's video.
+                self.player.stop();
+                self.voice_chat = None;
+                self.voice_wanted = None;
+                self.video
+                    .toggle(&crate::status::video_key(&sender, &id), &path);
+            }
+            Action::DownloadStatus { sender, id } => {
+                if let Some(media) = crate::status::media_of(&mut self.statuses, &sender, &id)
+                    && media.path.is_none()
+                    && media.state == MediaState::Idle
+                {
+                    media.state = MediaState::Downloading;
+                    self.backend.send(Command::DownloadStatus { sender, id });
+                }
+            }
             Action::ShowInfo(view) => {
                 if let Some(info) = self.info.as_mut() {
                     // The keyboard follows the view: Back after the media row
@@ -10835,10 +11059,30 @@ impl App {
         }
     }
 
+    /// Whether the video playing may go on: a Status video while its update
+    /// is open on the Status page, a chat's while its chat is open.
+    fn video_kept(&self) -> bool {
+        match self.video.message() {
+            None => true,
+            Some(message) if crate::status::is_video_key(message) => {
+                self.page == Page::Status
+                    && self.status_view.as_ref().is_some_and(|open| {
+                        crate::status::video_key(&open.sender, &open.id) == message
+                    })
+            }
+            Some(_) => self.video_chat == self.open_chat,
+        }
+    }
+
     /// Shows the playing video's frames, stops it once its chat is left, and
     /// hands a video it cannot decode to the system player.
     fn tick_video(&mut self, ctx: &egui::Context) {
-        if self.video.message().is_some() && self.video_chat != self.open_chat {
+        let status_video = self
+            .video
+            .message()
+            .is_some_and(crate::status::is_video_key);
+        let keep = self.video_kept();
+        if !keep {
             self.video.stop();
         }
         // The viewer shows the open chat's media, and leaves with it.
@@ -10854,7 +11098,8 @@ impl App {
         }
         // Larger frames while the viewer shows the clip, the bubble's size
         // otherwise. Only a clip on the viewer plays while it is open.
-        self.video.set_expanded(self.image_preview.is_some());
+        self.video
+            .set_expanded(self.image_preview.is_some() || (status_video && keep));
         if let Some(crate::video::Notice::Unsupported(path)) = self.video.poll(ctx) {
             self.toast(crate::i18n::gettext(
                 self.locale,
@@ -21008,6 +21253,295 @@ mod tests {
         assert_eq!(app.video.message(), Some("photo"));
         app.apply(Action::CloseImagePreview, &ctx);
         assert!(app.video.message().is_none(), "nothing takes the clip back");
+    }
+
+    /// A text forwarded to "My status" opens the composer with it; a photo
+    /// not downloaded yet does not.
+    #[test]
+    fn forwarding_to_status_opens_the_composer_with_the_message() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let photo = Message {
+            content: Content::Image {
+                caption: Some("Look".into()),
+                media: Media {
+                    mime: "image/jpeg".into(),
+                    size: 1,
+                    width: None,
+                    height: None,
+                    album: None,
+                    path: None,
+                    state: MediaState::Idle,
+                },
+                motion: None,
+            },
+            ..message("source", "photo", 2)
+        };
+        app.conversations
+            .entry("source".into())
+            .or_default()
+            .messages = vec![message("source", "hello", 1), photo];
+
+        app.dialog = Some(forward_dialog(&["photo"]));
+        app.apply(Action::ForwardToStatus, &ctx);
+        assert!(app.status_compose.is_none(), "not downloaded");
+        assert!(matches!(app.dialog, Some(Dialog::Forward { .. })));
+
+        app.dialog = Some(forward_dialog(&["hello"]));
+        app.apply(Action::ForwardToStatus, &ctx);
+        assert!(app.dialog.is_none());
+        assert_eq!(app.page, Page::Status);
+        let compose = app.status_compose.as_ref().unwrap();
+        assert_eq!(compose.draft.text, "hello");
+        assert!(compose.draft.media.is_none() && compose.audience.is_none());
+        assert!(
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .any(|command| matches!(command, Command::LoadStatusAudience))
+        );
+    }
+
+    /// Settings saves the status audience once, only a complete one that
+    /// differs, and closes when WhatsApp takes it.
+    #[test]
+    fn status_privacy_saves_a_changed_choice_once() {
+        use crate::status::{Audience, AudienceMode};
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.apply(Action::EditStatusPrivacy, &ctx);
+        assert!(matches!(app.dialog, Some(Dialog::StatusPrivacy)));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::LoadStatusAudience)
+        ));
+        app.apply_backend_event(
+            Event::StatusAudience(Some(Audience::new(AudienceMode::Contacts))),
+            true,
+        );
+        assert_eq!(
+            app.status_privacy_edit.as_ref().unwrap().audience,
+            Some(Audience::new(AudienceMode::Contacts))
+        );
+        // Sharing only with nobody is not a choice.
+        app.status_privacy_edit.as_mut().unwrap().audience =
+            Some(Audience::new(AudienceMode::Only));
+        app.apply(Action::SaveStatusPrivacy, &ctx);
+        assert!(commands.try_recv().is_err());
+        let mut except = Audience::new(AudienceMode::Except);
+        except.selected.insert("15550002222@s.whatsapp.net".into());
+        app.status_privacy_edit.as_mut().unwrap().audience = Some(except.clone());
+        app.apply(Action::SaveStatusPrivacy, &ctx);
+        app.apply(Action::SaveStatusPrivacy, &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::SetStatusPrivacy(audience)) if audience == except
+        ));
+        assert!(commands.try_recv().is_err(), "saved once");
+        // Refused: the choice stays to try again.
+        app.apply_backend_event(Event::StatusPrivacySaved(Err("Could not".into())), true);
+        assert!(!app.status_privacy_edit.as_ref().unwrap().saving);
+        app.apply_backend_event(Event::StatusAudience(Some(except.clone())), true);
+        app.apply_backend_event(Event::StatusPrivacySaved(Ok(())), true);
+        assert!(app.dialog.is_none() && app.status_privacy_edit.is_none());
+        assert_eq!(app.status_privacy, Some(Some(except)));
+    }
+
+    /// A Status picture is asked for once, keeps its state across a refresh
+    /// of the list, and is shown from the file once it lands.
+    #[test]
+    fn a_status_posts_once_and_only_to_an_audience_somebody_picked() {
+        use crate::status::{Audience, AudienceMode};
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.apply(Action::ComposeStatus, &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::LoadStatusAudience)
+        ));
+        app.status_compose.as_mut().unwrap().draft.text = "Hello".into();
+        // No audience chosen or offered yet: nothing goes out.
+        app.apply(Action::PublishStatus, &ctx);
+        assert!(commands.try_recv().is_err());
+        // The account's own audience is offered once, never over a choice.
+        let mut phone = Audience::new(AudienceMode::Except);
+        phone.selected.insert("15550002222@s.whatsapp.net".into());
+        app.apply_backend_event(Event::StatusAudience(Some(phone.clone())), true);
+        assert_eq!(app.status_compose.as_ref().unwrap().audience, Some(phone));
+        app.status_compose.as_mut().unwrap().audience = Some(Audience::new(AudienceMode::Only));
+        app.apply_backend_event(
+            Event::StatusAudience(Some(Audience::new(AudienceMode::Contacts))),
+            true,
+        );
+        app.apply(Action::PublishStatus, &ctx);
+        app.apply(Action::PublishStatus, &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::PublishStatus { audience, .. }) if audience.mode == AudienceMode::Only
+        ));
+        assert!(commands.try_recv().is_err(), "posted once");
+        // Refused: the draft stays, to try again.
+        app.apply_backend_event(
+            Event::StatusPublished(Err("Could not post your status".into())),
+            true,
+        );
+        let compose = app.status_compose.as_ref().unwrap();
+        assert!(!compose.posting);
+        assert_eq!(compose.draft.text, "Hello");
+        app.apply_backend_event(Event::StatusPublished(Ok(())), true);
+        assert!(app.status_compose.is_none());
+    }
+
+    #[test]
+    fn a_status_picture_downloads_once_and_survives_a_refresh() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let item = crate::status::Item {
+            id: "pic".into(),
+            sender: "15550002222@s.whatsapp.net".into(),
+            own: false,
+            name: None,
+            timestamp: crate::util::now(),
+            content: Content::Image {
+                motion: None,
+                caption: None,
+                media: Media {
+                    mime: "image/jpeg".into(),
+                    size: 100,
+                    width: None,
+                    height: None,
+                    album: None,
+                    path: None,
+                    state: MediaState::Idle,
+                },
+            },
+            background: None,
+            thumbnail: None,
+            seen: false,
+            viewers: Vec::new(),
+        };
+        app.apply_backend_event(Event::Statuses(vec![item.clone()]), true);
+        let ctx = egui::Context::default();
+        let ask = || Action::DownloadStatus {
+            sender: item.sender.clone(),
+            id: "pic".into(),
+        };
+        app.apply(ask(), &ctx);
+        app.apply(ask(), &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::DownloadStatus { .. })
+        ));
+        assert!(commands.try_recv().is_err());
+        // The list arrives again mid-download: still downloading, not asked again.
+        app.apply_backend_event(Event::Statuses(vec![item.clone()]), true);
+        app.apply(ask(), &ctx);
+        assert!(commands.try_recv().is_err());
+        let path = std::path::PathBuf::from("status/pic.jpg");
+        app.apply_backend_event(
+            Event::StatusMedia {
+                sender: item.sender.clone(),
+                id: "pic".into(),
+                result: Ok(path.clone()),
+            },
+            true,
+        );
+        assert_eq!(
+            app.statuses[0].media().and_then(|media| media.path.clone()),
+            Some(path)
+        );
+    }
+
+    /// Opening a contact's update tells the worker once, never for our own,
+    /// and stepping on keeps the order the viewer opened with.
+    #[test]
+    fn opening_a_status_marks_it_seen_once_and_keeps_its_walk() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let update = |sender: &str, own: bool| crate::status::Item {
+            id: "one".into(),
+            sender: sender.into(),
+            own,
+            name: None,
+            timestamp: crate::util::now(),
+            content: Content::Text {
+                text: "Hi".into(),
+                preview: None,
+            },
+            background: None,
+            thumbnail: None,
+            seen: false,
+            viewers: Vec::new(),
+        };
+        app.statuses = vec![update("a", false), update("b", false), update("me", true)];
+        let open = |app: &mut App, sender: &str| {
+            app.apply(
+                Action::OpenStatus {
+                    sender: sender.into(),
+                    id: "one".into(),
+                },
+                &ctx,
+            )
+        };
+        open(&mut app, "a");
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::SeeStatus { sender, .. }) if sender == "a"
+        ));
+        assert!(app.statuses[0].seen);
+        let walk = app.status_view.as_ref().unwrap().authors.clone();
+        assert_eq!(walk, ["a", "b"]);
+        open(&mut app, "a");
+        open(&mut app, "me");
+        assert!(commands.try_recv().is_err());
+        // "a" is now seen in full, yet the walk stays as it opened.
+        assert_eq!(app.status_view.as_ref().unwrap().authors, walk);
+    }
+
+    /// A Status video plays only while its update is open on the Status page.
+    #[test]
+    fn a_status_video_stops_when_its_update_closes() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let sender = "15550002222@s.whatsapp.net";
+        app.apply(Action::Open(Page::Status), &ctx);
+        app.apply(
+            Action::OpenStatus {
+                sender: sender.into(),
+                id: "clip".into(),
+            },
+            &ctx,
+        );
+        app.apply(
+            Action::PlayStatusVideo {
+                sender: sender.into(),
+                id: "clip".into(),
+                path: "status/clip.mp4".into(),
+            },
+            &ctx,
+        );
+        // Not polled here: the decoder gives up on the missing file at once.
+        let key = crate::status::video_key(sender, "clip");
+        assert_eq!(app.video.message(), Some(key.as_str()));
+        assert!(app.video_kept());
+        app.apply(
+            Action::OpenStatus {
+                sender: sender.into(),
+                id: "next".into(),
+            },
+            &ctx,
+        );
+        assert!(!app.video_kept());
+        app.status_view = Some(crate::status::Viewing::new(sender, "clip"));
+        app.apply(Action::Open(Page::Chats), &ctx);
+        assert!(!app.video_kept());
     }
 
     /// Checks that repeated media clicks do not duplicate an active download command.

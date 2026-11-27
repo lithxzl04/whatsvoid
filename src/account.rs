@@ -132,6 +132,19 @@ pub struct Account {
     pub reply_when_loaded: Option<(ChatId, String)>,
     pub account_privacy: crate::privacy::Snapshot,
     pub blocklist: crate::blocking::Blocklist,
+    /// Live Status updates, newest first, as the worker last sent them.
+    pub statuses: Vec<crate::status::Item>,
+    /// The Status update open in the viewer.
+    pub status_view: Option<crate::status::Viewing>,
+    /// A Status update being written, shown in place of the viewer.
+    pub status_compose: Option<crate::status::Compose>,
+    /// Everyone whose Status updates are muted, as the worker last sent it.
+    pub status_mutes: HashSet<String>,
+    /// The account's own status audience as last heard: `None` before it is
+    /// known, `Some(None)` while it is one this window cannot show.
+    pub status_privacy: Option<Option<crate::status::Audience>>,
+    /// Settings changing the status audience.
+    pub status_privacy_edit: Option<crate::status::PrivacyEdit>,
     pub interactive_sending: HashSet<(ChatId, String)>,
     pub group_saving: HashSet<ChatId>,
     /// Chats whose disappearing-timer change is on its way to WhatsApp. The
@@ -252,6 +265,12 @@ impl Account {
             reply_when_loaded: None,
             account_privacy: crate::privacy::Snapshot::default(),
             blocklist: Default::default(),
+            statuses: Vec::new(),
+            status_view: None,
+            status_compose: None,
+            status_mutes: HashSet::new(),
+            status_privacy: None,
+            status_privacy_edit: None,
             interactive_sending: HashSet::new(),
             group_saving: HashSet::new(),
             timer_saving: HashSet::new(),

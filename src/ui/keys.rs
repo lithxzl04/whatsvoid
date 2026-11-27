@@ -143,13 +143,15 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
                 Action::FocusMessages,
             );
         }
-        // The rail's Chats and Calls, by the digit's place on the keyboard:
+        // The rail's Chats, Calls and Status, by the digit's place on the keyboard:
         // with Shift held, layouts report the digits as their symbols.
         // Ctrl+1..9 without Shift open chats by their place in the list.
         if app.is_linked() {
             match take_destination(input) {
                 Some(1) => actions.extend(super::rail::Destination::Chats.actions(app)),
                 Some(2) => actions.extend(super::rail::Destination::Calls.actions(app)),
+                // Calls kept 2 when Status came between them in the rail.
+                Some(3) => actions.extend(super::rail::Destination::Status.actions(app)),
                 _ => {}
             }
         }
@@ -317,7 +319,9 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             // A narrow window shows the picked call's chat over the history:
             // Escape goes back to it, as the chat's Back does.
             actions.push(Action::CloseChat);
-        } else if app.page == Page::Settings || app.page == Page::Calls {
+        } else if app.page == Page::Status && app.status_view.is_some() {
+            actions.push(Action::CloseStatus);
+        } else if matches!(app.page, Page::Settings | Page::Calls | Page::Status) {
             actions.push(Action::Open(Page::Chats));
         } else if search_focused || !app.search.is_empty() {
             if !app.search.is_empty() {
@@ -612,8 +616,8 @@ fn take_chat_number(input: &mut egui::InputState) -> Option<usize> {
     number
 }
 
-/// Takes Ctrl+Shift+1 or Ctrl+Shift+2 (Cmd on macOS), the rail's Chats and
-/// Calls, and says which. It goes by the key's place on the keyboard: with
+/// Takes Ctrl+Shift+1, 2 or 3 (Cmd on macOS), the rail's Chats, Calls and
+/// Status, and says which. It goes by the key's place on the keyboard: with
 /// Shift held, each layout reports the digit as a symbol of its own.
 fn take_destination(input: &mut egui::InputState) -> Option<u8> {
     let mut destination = None;
@@ -631,6 +635,7 @@ fn take_destination(input: &mut egui::InputState) -> Option<u8> {
             destination = match physical_key.unwrap_or(*key) {
                 Key::Num1 => Some(1),
                 Key::Num2 => Some(2),
+                Key::Num3 => Some(3),
                 _ => None,
             };
             return destination.is_none();
@@ -1087,11 +1092,12 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+1..9", "Open a chat by its position in the chat list"),
     ("Ctrl+Shift+1", "Chats"),
     ("Ctrl+Shift+2", "Calls"),
+    ("Ctrl+Shift+3", "Status"),
     ("↑", "Edit the previous message (when the input is empty)"),
     ("Enter", "Send (Shift+Enter for a new line)"),
     (
         "Escape",
-        "Dismiss the current action, return from search, Calls or Starred, or close the chat",
+        "Dismiss the current action, return from search, Calls, Status or Starred, or close the chat",
     ),
     ("Ctrl+N", "New chat or message yourself"),
     ("Ctrl+E", "Archive or unarchive the open chat"),
@@ -2263,8 +2269,8 @@ mod tests {
         }
     }
 
-    /// Ctrl+Shift+1 and Ctrl+Shift+2 (Cmd on macOS) lead to the rail's
-    /// Chats and Calls by where the digit sits, whatever symbol the layout
+    /// Ctrl+Shift+1, 2 and 3 (Cmd on macOS) lead to the rail's Chats,
+    /// Calls and Status by where the digit sits, whatever symbol the layout
     /// puts on it with Shift held; Ctrl+1 and Ctrl+2 still open chats.
     #[test]
     fn shifted_digits_lead_to_the_chats_and_the_calls() {
@@ -2300,6 +2306,17 @@ mod tests {
             shifted(&mut app, Key::Num2, Key::Num2).is_empty(),
             "Calls is not a toggle"
         );
+        // US layouts report Shift+3 as "#", which egui has no key for.
+        assert_eq!(
+            shifted(&mut app, Key::Num3, Key::Num3),
+            [Action::Open(Page::Status)]
+        );
+        app.page = Page::Status;
+        assert!(
+            shifted(&mut app, Key::Num3, Key::Num3).is_empty(),
+            "Status is not a toggle"
+        );
+        app.page = Page::Calls;
         assert_eq!(
             shifted(&mut app, Key::Exclamationmark, Key::Num1),
             [Action::Open(Page::Chats)]

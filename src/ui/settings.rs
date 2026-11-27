@@ -664,6 +664,18 @@ fn sections(app: &App) -> Vec<Section> {
             ui.add_enabled_ui(editable, |ui| privacy_control(ui, app, kind));
         });
     }
+    // Who sees our updates: WhatsApp's own setting, synced with the phone.
+    privacy.row(
+        Text {
+            shown: crate::i18n::pgettext(locale, "privacy", "Status"),
+            source: "Status".into(),
+        },
+        translated(locale, "Who sees your status updates."),
+        move |ui, app| {
+            let connected = app.is_connected();
+            ui.add_enabled_ui(connected, |ui| status_privacy_control(ui, app));
+        },
+    );
 
     let mut system = Section::new(translated(locale, "System"));
     // A closed Mac app stays in the Dock, which brings its window back, so
@@ -2080,6 +2092,60 @@ fn privacy_control(ui: &mut egui::Ui, app: &mut App, kind: PrivacyKind) {
             });
         });
     });
+}
+
+/// Settings > Privacy > Status: the account's choice, which opens the
+/// three choices on a click.
+fn status_privacy_control(ui: &mut egui::Ui, app: &mut App) {
+    let locale = app.locale;
+    let shown = status_privacy_label(locale, app.status_privacy.as_ref());
+    ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+        let response = ui.add(
+            egui::Button::new(egui::RichText::new(shown.as_str()))
+                .truncate()
+                .min_size(egui::vec2(220.0_f32.min(ui.available_width()), 28.0)),
+        );
+        theme::reveal_focus(&response);
+        if response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            app.actions.push(Action::EditStatusPrivacy);
+        }
+    });
+}
+
+/// The account's status audience in a few words.
+fn status_privacy_label(
+    locale: Locale,
+    privacy: Option<&Option<crate::status::Audience>>,
+) -> String {
+    use crate::status::AudienceMode;
+    let Some(privacy) = privacy else {
+        return "\u{2014}".to_owned();
+    };
+    let Some(audience) = privacy else {
+        // Close friends or a list, chosen on the phone.
+        return crate::i18n::gettext(locale, "Set on your phone").into_owned();
+    };
+    let count = audience.selected.len();
+    match audience.mode {
+        AudienceMode::Contacts => crate::i18n::gettext(locale, "My contacts").into_owned(),
+        AudienceMode::Except => crate::i18n::ngettext(
+            locale,
+            "My contacts except {count} person",
+            "My contacts except {count} people",
+            count as u32,
+        )
+        .replace("{count}", &count.to_string()),
+        AudienceMode::Only => crate::i18n::ngettext(
+            locale,
+            "Only shared with {count} person",
+            "Only shared with {count} people",
+            count as u32,
+        )
+        .replace("{count}", &count.to_string()),
+    }
 }
 
 /// Theme filenames can contain emoji, so paint them through the shared line renderer.

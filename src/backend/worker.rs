@@ -61,6 +61,7 @@ mod poll_history;
 mod polls;
 mod prefetch;
 mod star_recovery;
+mod statuses;
 mod sticker_pace;
 mod stickers;
 #[cfg(test)]
@@ -1021,6 +1022,8 @@ pub async fn run(
         me_about: None,
         lid_to_pn: HashMap::new(),
         contacts: HashMap::new(),
+        status_posting: false,
+        status_privacy_written: None,
         status: LinkStatus::Starting,
         pairing_phone: None,
         pair_code: None,
@@ -1203,6 +1206,7 @@ pub async fn run(
                 worker.emit_chats();
             }
             _ = tick.tick() => {
+                worker.expire_statuses();
                 worker.watch_link();
                 worker.reveal_unconfirmed_after_grace();
                 worker.settle_presence();
@@ -1572,6 +1576,12 @@ struct Worker {
     /// Privacy-id user part to phone-number user part.
     lid_to_pn: HashMap<String, String>,
     contacts: HashMap<String, Contact>,
+    /// Whether a Status post is on its way: one at a time.
+    status_posting: bool,
+    /// The status audience written from Settings, until the phone's own
+    /// copy of the setting next changes: the library's copy may not follow
+    /// our write.
+    status_privacy_written: Option<crate::status::Audience>,
     status: LinkStatus,
     pairing_phone: Option<String>,
     pair_code: Option<String>,
@@ -1789,6 +1799,8 @@ struct ParsedHistory {
     lids: Vec<(String, String)>,
     /// Recent phone stickers included with history sync.
     stickers: Vec<wa::StickerMetadata>,
+    /// Status updates, which never become a chat.
+    statuses: Vec<wa::WebMessageInfo>,
 }
 
 /// A phone-history request waiting for its chunk.
@@ -2021,6 +2033,7 @@ impl Worker {
                 event,
                 Event::Blocklist { .. }
                     | Event::BlocklistMapped { .. }
+                    | Event::Statuses(_)
                     | Event::Chats(_)
                     | Event::Drafts(_)
                     | Event::ChatHits { .. }
@@ -2604,6 +2617,10 @@ impl Worker {
         self.emit(Event::LinkPreviewsDisabled(self.link_previews_disabled));
         self.emit(Event::Contacts(self.contacts.values().cloned().collect()));
         self.emit_chats();
+        // Files whose update expired while the app was closed go first.
+        self.prune_status_media();
+        self.emit_statuses();
+        self.emit_status_mutes();
     }
 
     /// Measures the media cache off the runtime, emptying it first when
@@ -3564,6 +3581,7 @@ impl Worker {
             self.settle_early_receipts(&chat, &id);
         }
         let mapped = self.canonical_str(&lid_chat);
+        self.remap_statuses(&lid_chat, &mapped);
         for id in self.early.rekey(&lid_chat, &mapped) {
             if matches!(self.archive.message(&mapped, &id), Ok(Some(_))) {
                 self.settle_early_events(&mapped, &id);
@@ -4199,6 +4217,7 @@ impl Worker {
                 self.retry_avatars();
                 self.pump_read_sync();
                 self.pump_favorite_chats();
+                self.load_status_audience();
                 self.poll_history.reconnect(Instant::now());
                 self.push_favorites();
                 self.fetch_missing_favorites();
@@ -4512,6 +4531,12 @@ impl Worker {
                     self.archive
                         .set_muted_at(&chat, until, update.timestamp.timestamp_millis());
                 self.emit_chat(&chat);
+            }
+            E::UserStatusMuteUpdate(update) => self.status_mute_synced(update),
+            E::StatusPrivacyUpdate(_) => {
+                // The phone's setting is the newest now.
+                self.status_privacy_written = None;
+                self.load_status_audience();
             }
             E::RemoveRecentStickerUpdate(update) => self.recent_sticker_removed(update),
             E::FavoriteStickerUpdate(update) => self.favorite_sticker_update(update),
@@ -4871,6 +4896,13 @@ impl Worker {
 
     fn on_receipt(&mut self, receipt: &wa_events::Receipt) {
         self.learn_source(&receipt.source);
+        // A Status update is never a chat message, so no receipt for one may
+        // read, deliver or wait in a chat (see `statuses`). Only our own
+        // views on another device count, there.
+        if receipt.source.chat.is_status_broadcast() {
+            self.status_receipt(receipt);
+            return;
+        }
         let chat = self.canonical(&receipt.source.chat);
         log::debug!(
             "receipt {:?} from {} (chat {chat}, from me: {}, offline: {}) for {:?}",
@@ -5166,6 +5198,7 @@ impl Worker {
     fn ingest(&mut self, message: &Arc<wa::Message>, info: &MessageInfo) {
         self.learn_source(&info.source);
         if info.source.chat.is_status_broadcast() {
+            self.ingest_status(message, info);
             return;
         }
         let Some(chat) = self.message_chat(info) else {
@@ -6838,6 +6871,7 @@ impl Worker {
         for (id, _, _) in &filed {
             self.emit_chat(id);
         }
+        self.ingest_status_history(&parsed.statuses);
         for chat in media_changed_in {
             self.emit(Event::ChatSharedChanged(chat));
         }
@@ -9081,6 +9115,26 @@ impl Worker {
                 result,
             } => self.downloaded(chat, id, card, result),
             Command::DownloadMotion { chat, message } => self.download_motion(chat, message),
+            Command::DownloadStatus { sender, id } => self.download_status(sender, id),
+            Command::SeeStatus { sender, id } => self.see_status(sender, id),
+            Command::LoadStatusAudience => self.load_status_audience(),
+            Command::PickStatusMedia => self.pick_status_media(),
+            Command::PublishStatus { draft, audience } => self.publish_status(draft, audience),
+            Command::StatusPublished(result) => self.status_published(result),
+            Command::DeleteStatus { id } => self.delete_status(id),
+            Command::StatusDeleted { id, result } => self.status_deleted(id, result),
+            Command::MuteStatus { id, muted } => self.mute_status(id, muted),
+            Command::SetStatusPrivacy(audience) => self.set_status_privacy(audience),
+            Command::StatusPrivacySent(result) => self.status_privacy_sent(result),
+            Command::StatusMuteFailed {
+                id,
+                muted,
+                at,
+                error,
+            } => self.status_mute_failed(id, muted, at, error),
+            Command::StatusDownloaded { sender, id, result } => {
+                self.status_downloaded(sender, id, result)
+            }
             Command::MotionDownloaded { chat, id, result } => {
                 let result = result.and_then(|path| {
                     let saved = self.archive.put_motion_path(&chat, &id, Some(&path));
@@ -14300,13 +14354,23 @@ pub(super) async fn file_outbound(
 fn parse_history(compressed: &[u8]) -> Result<ParsedHistory, String> {
     let mut stream = HistorySyncStream::new(compressed, MAX_DECOMPRESSED);
     let mut chats = Vec::new();
+    let mut statuses = Vec::new();
     loop {
         let conversation = match stream.next_conversation() {
             Ok(Some(conversation)) => conversation,
             Ok(None) => break,
             Err(error) => return Err(error.to_string()),
         };
-        chats.push(parse_conversation(conversation));
+        if conversation.id == "status@broadcast" {
+            statuses.extend(
+                conversation
+                    .messages
+                    .into_iter()
+                    .filter_map(|entry| entry.message.into_option()),
+            );
+        } else {
+            chats.push(parse_conversation(conversation));
+        }
     }
     let remainder = stream.remainder().map_err(|error| error.to_string())?;
     let push_names = remainder
@@ -14324,6 +14388,10 @@ fn parse_history(compressed: &[u8]) -> Result<ParsedHistory, String> {
         push_names,
         lids,
         stickers: remainder.recent_stickers,
+        statuses: statuses
+            .into_iter()
+            .chain(remainder.status_v3_messages)
+            .collect(),
     })
 }
 
@@ -16629,6 +16697,7 @@ mod tests {
                     push_names: Vec::new(),
                     lids: Vec::new(),
                     stickers: Vec::new(),
+                    statuses: Vec::new(),
                 },
                 true,
             );
@@ -19016,7 +19085,7 @@ mod receipt_tests {
     use super::*;
     use crate::model::{Content, Delivery, Message};
 
-    const ME: &str = "15550001111@s.whatsapp.net";
+    pub(super) const ME: &str = "15550001111@s.whatsapp.net";
     pub(super) const PEER: &str = "4917663430455@s.whatsapp.net";
     const PEER_LID: &str = "167650256810092@lid";
 
@@ -20404,6 +20473,8 @@ mod receipt_tests {
             me_about: None,
             lid_to_pn: HashMap::new(),
             contacts: HashMap::new(),
+            status_posting: false,
+            status_privacy_written: None,
             status: LinkStatus::Connected,
             pairing_phone: None,
             pair_code: None,
@@ -21018,6 +21089,7 @@ mod receipt_tests {
                 push_names: Vec::new(),
                 lids: Vec::new(),
                 stickers: Vec::new(),
+                statuses: Vec::new(),
             },
             true,
         );
@@ -21052,6 +21124,7 @@ mod receipt_tests {
                 push_names: Vec::new(),
                 lids: Vec::new(),
                 stickers: Vec::new(),
+                statuses: Vec::new(),
             },
             false,
         );
@@ -22085,6 +22158,7 @@ mod receipt_tests {
                 push_names: Vec::new(),
                 lids: Vec::new(),
                 stickers: Vec::new(),
+                statuses: Vec::new(),
             },
             false,
         );
@@ -22649,6 +22723,7 @@ mod receipt_tests {
                 push_names: Vec::new(),
                 lids: Vec::new(),
                 stickers: Vec::new(),
+                statuses: Vec::new(),
             },
             true,
         );
@@ -22717,6 +22792,7 @@ mod receipt_tests {
                 push_names: Vec::new(),
                 lids: Vec::new(),
                 stickers: Vec::new(),
+                statuses: Vec::new(),
             },
             true,
         );
@@ -22920,6 +22996,7 @@ mod receipt_tests {
                 push_names: Vec::new(),
                 lids: Vec::new(),
                 stickers: Vec::new(),
+                statuses: Vec::new(),
             },
             false,
         );
@@ -22986,6 +23063,7 @@ mod receipt_tests {
             push_names: Vec::new(),
             lids: Vec::new(),
             stickers: Vec::new(),
+            statuses: Vec::new(),
         }
     }
 
@@ -23048,6 +23126,7 @@ mod receipt_tests {
             push_names: Vec::new(),
             lids: Vec::new(),
             stickers: Vec::new(),
+            statuses: Vec::new(),
         };
         worker.apply_history(replay, true);
         let chat = worker.archive.chat(CHANNEL).unwrap().unwrap();
@@ -24902,6 +24981,7 @@ mod receipt_tests {
                 push_names: Vec::new(),
                 lids: Vec::new(),
                 stickers: Vec::new(),
+                statuses: Vec::new(),
             },
             true,
         );
@@ -26212,6 +26292,7 @@ mod chat_removal_tests {
             push_names: Vec::new(),
             lids: Vec::new(),
             stickers: Vec::new(),
+            statuses: Vec::new(),
         }
     }
 

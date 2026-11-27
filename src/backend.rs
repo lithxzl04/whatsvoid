@@ -160,6 +160,17 @@ pub struct SendTurn {
     pub gate: crate::model::UploadGate,
 }
 
+/// One of our Status posts as WhatsApp took it, to be filed as ours.
+#[derive(Debug)]
+pub struct StatusPost {
+    pub id: String,
+    /// The protocol message, as received updates are kept.
+    pub raw: Vec<u8>,
+    pub posted_at: i64,
+    /// Who it went to, for deleting it later.
+    pub recipients: Vec<String>,
+}
+
 #[derive(Debug)]
 pub enum Command {
     FetchBlocklist,
@@ -353,6 +364,42 @@ pub enum Command {
     DownloadMotion {
         chat: ChatId,
         message: String,
+    },
+    /// Downloads a Status update's picture or video into the cache, where
+    /// it stays only while the update does.
+    DownloadStatus {
+        sender: String,
+        id: String,
+    },
+    /// Records that a contact's Status update was opened here, and tells its
+    /// author as WhatsApp does: a read receipt, sent only when our account
+    /// allows read receipts.
+    SeeStatus {
+        sender: String,
+        id: String,
+    },
+    /// Asks for the account's own status audience, offered as the starting
+    /// choice for a new post.
+    LoadStatusAudience,
+    /// Opens the file picker for a post's photo or video.
+    PickStatusMedia,
+    /// Posts a Status update to the contacts `audience` picks among those
+    /// saved in the address book.
+    PublishStatus {
+        draft: crate::status::Draft,
+        audience: crate::status::Audience,
+    },
+    /// Deletes one of our posts for the people it went to.
+    DeleteStatus {
+        id: String,
+    },
+    /// Changes the account's own status audience (Settings > Privacy >
+    /// Status), shared with the phone.
+    SetStatusPrivacy(crate::status::Audience),
+    /// Mutes or unmutes one person's Status updates, on every device.
+    MuteStatus {
+        id: String,
+        muted: bool,
     },
     /// Requests a profile picture; `full` selects the info-dialog size.
     FetchAvatar {
@@ -1032,6 +1079,28 @@ pub enum Command {
         id: String,
         result: Result<PathBuf, String>,
     },
+    /// Internal Status media download result.
+    StatusDownloaded {
+        sender: String,
+        id: String,
+        result: Result<PathBuf, String>,
+    },
+    /// Internal result of posting a Status update.
+    StatusPublished(Result<StatusPost, String>),
+    /// Internal result of deleting one of our Status updates.
+    StatusDeleted {
+        id: String,
+        result: Result<(), String>,
+    },
+    /// Internal: WhatsApp took the account's new status audience, or why not.
+    StatusPrivacySent(Result<crate::status::Audience, String>),
+    /// Internal: WhatsApp refused a Status mute made at `at`, so it is undone.
+    StatusMuteFailed {
+        id: String,
+        muted: bool,
+        at: i64,
+        error: String,
+    },
     /// Internal recent-sticker download result.
     StickerFetched {
         hash: String,
@@ -1200,6 +1269,26 @@ pub enum Command {
 
 #[derive(Debug)]
 pub enum Event {
+    /// Every Status update still alive, newest first: the whole set each
+    /// time, read back from the archive. Never chat rows.
+    Statuses(Vec<crate::status::Item>),
+    /// A Status update's picture or video finished downloading, or failed.
+    StatusMedia {
+        sender: String,
+        id: String,
+        result: Result<PathBuf, String>,
+    },
+    /// The account's own status audience, `None` while the phone has not
+    /// sent it or it is one this window cannot show (close friends, lists).
+    StatusAudience(Option<crate::status::Audience>),
+    /// The account's status audience changed in Settings, or why not.
+    StatusPrivacySaved(Result<(), String>),
+    /// The photo or video picked for a post.
+    StatusMediaPicked(PathBuf),
+    /// A post went out, or why it did not.
+    StatusPublished(Result<(), String>),
+    /// Everyone whose Status updates are muted.
+    StatusMutes(Vec<String>),
     Blocklist {
         state: crate::blocking::Blocklist,
         error: Option<crate::blocking::Failure>,

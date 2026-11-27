@@ -966,6 +966,7 @@ fastframe_icons::icons! {
         Star => "star",
         StarFill => "star-fill",
         StarOff => "star-off",
+        Status => "status",
         Sticker => "sticker",
         Sun => lucide "sun",
         Tag => "tag",

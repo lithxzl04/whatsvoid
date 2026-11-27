@@ -1,5 +1,5 @@
 //! The navigation rail on the left of the chat list, as WhatsApp's desktop
-//! clients have it: Chats and Calls at the top; Starred, Archived and Locked
+//! clients have it: Chats, Status and Calls at the top; Starred, Archived and Locked
 //! chats (while there are any), Settings and our own avatar (the account
 //! switcher) at the bottom. While the chat list is hidden, the chats'
 //! avatars fill the rail between the two, so every chat is still one click
@@ -18,7 +18,7 @@ use super::widgets;
 /// Width of the rail, on every platform.
 pub const WIDTH: f32 = 52.0;
 /// Height of one destination at the top: the list header's title and
-/// search field sit level with Chats and Calls.
+/// search field sit level with Chats and Status.
 const CELL: f32 = 48.0;
 /// The lit square behind a destination's icon.
 const PLATE: f32 = 36.0;
@@ -63,6 +63,7 @@ pub fn lights_overhang(ctx: &egui::Context) -> f32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Destination {
     Chats,
+    Status,
     Calls,
     Starred,
     Archived,
@@ -76,6 +77,7 @@ impl Destination {
         let chats = app.page == Page::Chats && !app.show_starred;
         match self {
             Self::Chats => chats && !app.show_archived && !app.locked_folder_open(),
+            Self::Status => app.page == Page::Status,
             Self::Calls => app.page == Page::Calls,
             Self::Starred => app.page == Page::Chats && app.show_starred,
             Self::Archived => chats && app.show_archived,
@@ -116,6 +118,11 @@ impl Destination {
                     actions.push(Action::CloseLockedFolder);
                 }
             }
+            Self::Status => {
+                if app.page != Page::Status {
+                    actions.push(Action::Open(Page::Status));
+                }
+            }
             Self::Calls => {
                 if app.page != Page::Calls {
                     actions.push(Action::Open(Page::Calls));
@@ -150,6 +157,9 @@ impl Destination {
         actions
     }
 }
+
+/// The destinations at the rail's top, in order.
+const TOP: [Destination; 3] = [Destination::Chats, Destination::Status, Destination::Calls];
 
 /// The rail as a fixed panel on the left, with the chats' avatars between
 /// its two groups. `hidden` says the chat list is hidden: the rail then
@@ -193,7 +203,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         .filter(|destination| destination.offered(app))
         .collect();
         let foot = bottom.len() as f32 * (PLATE + GAP) + GAP + AVATAR + GAP;
-        let minimum = 2.0 * CELL
+        let minimum = TOP.len() as f32 * CELL
             + foot
             + if hidden {
                 CELL + GAP + MIN_AVATARS
@@ -210,11 +220,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                 // the content keeps its minimum height and scrolls instead
                 // of leaving the bottom buttons beyond the window.
                 ui.set_height(height);
-                for destination in [Destination::Chats, Destination::Calls] {
+                for destination in TOP {
                     destination_button(app, ui, &palette, destination, CELL);
                 }
                 if hidden {
-                    // A cell of its own under Calls: nothing above it moves
+                    // A cell of its own under the top group: nothing above it moves
                     // when the list comes and goes.
                     show_list_button(app, ui, &palette);
                     ui.add_space(GAP / 2.0);
@@ -298,6 +308,15 @@ fn destination_button(
                 "{} ({})",
                 gettext(app.locale, "Chats"),
                 super::keys::label("Ctrl+Shift+1")
+            ),
+        ),
+        Destination::Status => (
+            Icon::Status,
+            Stop::Status,
+            format!(
+                "{} ({})",
+                gettext(app.locale, "Status"),
+                super::keys::label("Ctrl+Shift+3")
             ),
         ),
         Destination::Calls => (
@@ -414,6 +433,7 @@ mod tests {
         let lit = |app: &App| {
             [
                 Destination::Chats,
+                Destination::Status,
                 Destination::Calls,
                 Destination::Starred,
                 Destination::Archived,
@@ -432,6 +452,13 @@ mod tests {
         assert_eq!(lit(&app), [Destination::Starred]);
         app.page = Page::Calls;
         assert_eq!(lit(&app), [Destination::Calls]);
+        // The starred list left open on the chats page does not light up here.
+        app.page = Page::Status;
+        assert_eq!(lit(&app), [Destination::Status]);
+        assert!(
+            Destination::Status.actions(&app).is_empty(),
+            "Status is not a toggle"
+        );
         app.page = Page::Wallpaper;
         assert_eq!(lit(&app), [Destination::Settings]);
     }

@@ -5,8 +5,9 @@
 //! over scaled RGBA frames tagged with their presentation time. The interface
 //! thread shows the newest frame that is due and uploads it into a single
 //! texture. `mp4` also reads the AAC track, symphonia's AAC decoder decodes
-//! it, and rodio plays it; its position steers the clock while it lasts. Other codecs
-//! are reported so the video can open in the system player instead.
+//! it, and rodio plays it; its position steers the clock while it lasts. Other
+//! video codecs, such as HEVC, are decoded by an `ffmpeg` process; without
+//! one, they are reported so the video can open in the system player instead.
 
 use std::cell::Cell;
 use std::cmp::Reverse;
@@ -1310,7 +1311,26 @@ fn decode(
             .find(|track| track.track_type().ok() == Some(mp4::TrackType::Video))
             .ok_or("no video track")?;
         if track.media_type().ok() != Some(mp4::MediaType::H264) {
-            return Err("not H.264".to_owned());
+            let matrix = &track.trak.tkhd.matrix;
+            let turns = quarter_turns(matrix.a, matrix.b, matrix.c, matrix.d);
+            let width = u32::from(track.trak.tkhd.width.value());
+            let height = u32::from(track.trak.tkhd.height.value());
+            let seconds = track.duration().as_secs_f64();
+            let foreign = Foreign {
+                total: mp4.duration(),
+                rate: if seconds > 0.0 {
+                    (f64::from(track.sample_count()) / seconds).clamp(1.0, 60.0) as u32
+                } else {
+                    30
+                },
+                // ffmpeg turns the picture upright, as the matrix asks.
+                size: if turns % 2 == 1 {
+                    (height, width)
+                } else {
+                    (width, height)
+                },
+            };
+            return decode_with_ffmpeg(path, from, side, &foreign, frames, waker);
         }
         (
             track.track_id(),
@@ -1383,6 +1403,116 @@ fn decode(
     if let Some(image) = output.held.take() {
         let _ = frames.send(Delivery::Frame(from, image));
     }
+    Ok(())
+}
+
+/// A video openh264 cannot decode, such as the HEVC phones record Status
+/// updates in, as its MP4 describes it.
+struct Foreign {
+    total: Duration,
+    /// Frames per second, about the track's own.
+    rate: u32,
+    /// Upright size in pixels.
+    size: (u32, u32),
+}
+
+/// How far before a seek target ffmpeg starts, so a target at the very end
+/// still has a frame to show.
+const FFMPEG_LEAD: Duration = Duration::from_secs(1);
+
+/// Stops ffmpeg however decoding ends, the receiver going away included.
+struct Ffmpeg(std::process::Child);
+
+impl Drop for Ffmpeg {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Decodes a video that is not H.264 with an `ffmpeg` process, which pipes
+/// upright RGBA frames at a fixed rate. Without ffmpeg the error sends the
+/// video to the system player, as before.
+fn decode_with_ffmpeg(
+    path: &Path,
+    from: Duration,
+    side: u32,
+    foreign: &Foreign,
+    frames: &SyncSender<Delivery>,
+    waker: &Waker,
+) -> Result<(), String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+
+    let (width, height) = fitted(foreign.size.0, foreign.size.1, side);
+    if width == 0 || height == 0 {
+        return Err("not H.264, and no picture size".to_owned());
+    }
+    let start = from.saturating_sub(FFMPEG_LEAD);
+    // Read as MP4 from this file only: nothing inside it is fetched.
+    let mut input = std::ffi::OsString::from("file:");
+    input.push(path);
+    let mut ffmpeg = Ffmpeg(
+        Command::new("ffmpeg")
+            .args(["-nostdin", "-hide_banner", "-loglevel", "error"])
+            .args(["-protocol_whitelist", "file", "-f", "mov", "-ss"])
+            .arg(format!("{:.3}", start.as_secs_f64()))
+            .arg("-i")
+            .arg(input)
+            .args(["-map", "0:v:0", "-vf"])
+            .arg(format!(
+                "fps={},scale={width}:{height},format=rgba",
+                foreign.rate
+            ))
+            .args(["-f", "rawvideo", "pipe:1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| format!("not H.264, and ffmpeg did not start: {error}"))?,
+    );
+    let mut output = ffmpeg.0.stdout.take().ok_or("ffmpeg has no output")?;
+    if frames.send(Delivery::Length(foreign.total)).is_err() {
+        return Ok(());
+    }
+    waker.wake();
+    let size = [width as usize, height as usize];
+    let length = size[0] * size[1] * 4;
+    let mut buffer = vec![0; length];
+    let step = Duration::from_secs(1) / foreign.rate;
+    // The last frame before `from`, for a seek past the end. Its buffer
+    // trades places with the one being read into.
+    let mut before: Option<Vec<u8>> = None;
+    let mut sent = false;
+    for index in 0u32.. {
+        if output.read_exact(&mut buffer).is_err() {
+            break;
+        }
+        let at = start + step * index;
+        if at + step <= from {
+            let spare = before.take().unwrap_or_else(|| vec![0; length]);
+            before = Some(std::mem::replace(&mut buffer, spare));
+            continue;
+        }
+        let image = ColorImage::from_rgba_unmultiplied(size, &buffer);
+        // The frame showing at `from` shows from there.
+        if frames.send(Delivery::Frame(at.max(from), image)).is_err() {
+            return Ok(());
+        }
+        waker.wake();
+        sent = true;
+    }
+    if sent {
+        return Ok(());
+    }
+    let Some(last) = before else {
+        let status = ffmpeg.0.wait().map_err(|error| error.to_string())?;
+        return Err(format!(
+            "not H.264, and ffmpeg could not decode it ({status})"
+        ));
+    };
+    let image = ColorImage::from_rgba_unmultiplied(size, &last);
+    let _ = frames.send(Delivery::Frame(from, image));
     Ok(())
 }
 
@@ -1571,6 +1701,45 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/video/sample.mp4"
     );
+
+    #[test]
+    fn hevc_plays_upright_through_ffmpeg_and_seeks_to_its_last_frame() {
+        let hevc = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/video/hevc.mp4"
+        ));
+        if std::process::Command::new("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_err()
+        {
+            // shortcut: skipped without ffmpeg; the flake's check has it.
+            eprintln!("skipped: no ffmpeg");
+            return;
+        }
+        // 64x48 at ten frames a second for a second, turned a quarter.
+        let deliveries = collect(hevc, Duration::ZERO);
+        assert!(
+            matches!(deliveries[0], Delivery::Length(length) if length >= Duration::from_millis(900))
+        );
+        let stamps = times(&deliveries);
+        assert_eq!(stamps.len(), 10);
+        assert_eq!(stamps[1], Duration::from_millis(100));
+        let Some(Delivery::Frame(_, image)) = deliveries.get(1) else {
+            panic!("no first frame");
+        };
+        assert_eq!(image.size, [48, 64]);
+        // A seek between frames shows the frame due there; one to the end
+        // still shows the last.
+        assert_eq!(
+            times(&collect(hevc, Duration::from_millis(550)))[..2],
+            [Duration::from_millis(550), Duration::from_millis(600)]
+        );
+        assert_eq!(
+            times(&collect(hevc, Duration::from_secs(1))),
+            [Duration::from_secs(1)]
+        );
+    }
 
     fn collect(path: &Path, from: Duration) -> Vec<Delivery> {
         let (sender, receiver) = std::sync::mpsc::sync_channel(1024);

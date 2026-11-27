@@ -2026,6 +2026,8 @@ pub enum Page {
     Chats,
     /// Every call of the account, newest first.
     Calls,
+    /// Status updates of the last day, which are never chats.
+    Status,
     Settings,
     Wallpaper,
 }
@@ -2506,6 +2508,12 @@ pub enum Dialog {
     },
     /// Leaves a group or channel, optionally archiving the chat.
     ConfirmLeaveGroup(ChatId),
+    /// Confirms deleting one of our Status updates for everyone it went to.
+    ConfirmDeleteStatus(String),
+    /// Who has seen our Status update with this id.
+    StatusViewers(String),
+    /// Settings > Privacy > Status: who sees our updates.
+    StatusPrivacy,
     /// Confirms deleting one message. The archive is the only copy, so a
     /// local delete cannot be undone either.
     ConfirmDeleteMessage {
@@ -2784,6 +2792,51 @@ pub enum Action {
     /// member, on its overview.
     OpenInfo(ChatId),
     CloseInfo,
+    /// Opens a Status update in the viewer. The first time a contact's
+    /// update opens, its author gets a read receipt, as on the phone, when
+    /// our account allows read receipts.
+    OpenStatus {
+        sender: String,
+        id: String,
+    },
+    /// Closes the Status viewer, back to the list beside it.
+    CloseStatus,
+    /// Downloads a Status update's picture or video, once: asked for by the
+    /// viewer for the update on screen and the one after it.
+    DownloadStatus {
+        sender: String,
+        id: String,
+    },
+    /// Starts, pauses or resumes a downloaded Status video in the viewer.
+    PlayStatusVideo {
+        sender: String,
+        id: String,
+        path: PathBuf,
+    },
+    /// Opens the composer for a new Status update in place of the viewer,
+    /// offering the account's own audience once it is known.
+    ComposeStatus,
+    /// Closes the composer and drops its draft.
+    CloseCompose,
+    /// Opens the file picker for the post's photo or video.
+    PickStatusMedia,
+    /// Posts the composer's update to the audience chosen for it.
+    PublishStatus,
+    /// Deletes one of our Status updates for everyone it went to.
+    DeleteStatus {
+        id: String,
+    },
+    /// Opens Settings > Privacy > Status from the account's setting.
+    EditStatusPrivacy,
+    /// Saves the status audience chosen there.
+    SaveStatusPrivacy,
+    /// Starts a status from the one message the Forward dialog holds.
+    ForwardToStatus,
+    /// Mutes or unmutes one person's Status updates, on every device.
+    MuteStatus {
+        sender: String,
+        muted: bool,
+    },
     /// Moves the open info panel between its overview and its media view.
     ShowInfo(InfoView),
     /// Asks the worker again for the panel's listing after it failed.

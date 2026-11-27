@@ -37,6 +37,13 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::ConfirmRemoveAccount(_) => 380.0,
                 Dialog::ConfirmClearMediaCache(_) => 380.0,
                 Dialog::ConfirmLeaveGroup(_) => 380.0,
+                Dialog::ConfirmDeleteStatus(_) => 380.0,
+                Dialog::StatusViewers(_) => {
+                    380.0_f32.min((ui.ctx().content_rect().width() - 64.0).max(180.0))
+                }
+                Dialog::StatusPrivacy => {
+                    420.0_f32.min((ui.ctx().content_rect().width() - 64.0).max(180.0))
+                }
                 Dialog::PairWithPhone => 380.0,
                 Dialog::NewContact => 380.0,
                 Dialog::NewChat => 420.0,
@@ -94,6 +101,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::ConfirmRemoveAccount(id) => confirm_remove(app, ui, id),
                 Dialog::ConfirmClearMediaCache(id) => confirm_clear_media(app, ui, id),
                 Dialog::ConfirmLeaveGroup(id) => confirm_leave_group(app, ui, &id),
+                Dialog::ConfirmDeleteStatus(id) => confirm_delete_status(app, ui, &id),
+                Dialog::StatusViewers(id) => super::status::viewers(app, ui, &id),
+                Dialog::StatusPrivacy => super::status::privacy(app, ui),
                 Dialog::PairWithPhone => pair_with_phone(app, ui),
                 Dialog::NewContact => new_contact(app, ui),
                 Dialog::NewChat => new_chat(app, ui),
@@ -689,6 +699,12 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
     ui.add_space(4.0);
 
     let needle = app.forward_search.trim().to_lowercase();
+    // My status rides in the list as its first row, so it scrolls with it.
+    let status = if needle.is_empty() && messages.len() == 1 {
+        forward_status_ready(app)
+    } else {
+        None
+    };
     let mut chats: Vec<_> = app
         .chats
         .iter()
@@ -713,98 +729,187 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
         .max_height(max_height)
         .min_scrolled_height(0.0)
         .auto_shrink([false, false])
-        .show_rows(ui, row_height, chats.len(), |ui, range| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for chat in &chats[range] {
-                let title = app.chat_title(chat);
-                let (rect, response) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click());
-                theme::reveal_focus(&response);
-                response.widget_info(|| {
-                    egui::WidgetInfo::selected(
-                        egui::WidgetType::SelectableLabel,
-                        ui.is_enabled(),
-                        app.forward_recipients.contains(&chat.id),
-                        &title,
-                    )
-                });
-                #[cfg(any(test, feature = "demo"))]
-                ui.ctx().data_mut(|data| {
-                    data.insert_temp(egui::Id::new(("forward-recipient", &chat.id)), rect)
-                });
-                let selected = app.forward_recipients.contains(&chat.id);
-                let blocked = full && !selected;
-                if ui.is_rect_visible(rect) {
-                    if (response.hovered() && !blocked) || selected {
-                        super::widgets::dialog_row_highlight(ui, rect, palette.surface_hover);
+        .show_rows(
+            ui,
+            row_height,
+            chats.len() + usize::from(status.is_some()),
+            |ui, range| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let mut range = range;
+                if let Some(ready) = status {
+                    if range.start == 0 {
+                        forward_to_status(app, ui, ready);
+                        range.start = 1;
                     }
-                    let check = egui::Rect::from_center_size(
-                        pos2(rect.right() - 18.0, rect.center().y),
-                        egui::Vec2::splat(20.0),
+                    range = range.start - 1..range.end - 1;
+                }
+                for chat in &chats[range] {
+                    let title = app.chat_title(chat);
+                    let (rect, response) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), row_height),
+                        Sense::click(),
                     );
-                    if super::widgets::round_check(
-                        ui, &palette, check, &chat.id, selected, !blocked, &title,
-                    ) {
+                    theme::reveal_focus(&response);
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::WidgetType::SelectableLabel,
+                            ui.is_enabled(),
+                            app.forward_recipients.contains(&chat.id),
+                            &title,
+                        )
+                    });
+                    #[cfg(any(test, feature = "demo"))]
+                    ui.ctx().data_mut(|data| {
+                        data.insert_temp(egui::Id::new(("forward-recipient", &chat.id)), rect)
+                    });
+                    let selected = app.forward_recipients.contains(&chat.id);
+                    let blocked = full && !selected;
+                    if ui.is_rect_visible(rect) {
+                        if (response.hovered() && !blocked) || selected {
+                            super::widgets::dialog_row_highlight(ui, rect, palette.surface_hover);
+                        }
+                        let check = egui::Rect::from_center_size(
+                            pos2(rect.right() - 18.0, rect.center().y),
+                            egui::Vec2::splat(20.0),
+                        );
+                        if super::widgets::round_check(
+                            ui, &palette, check, &chat.id, selected, !blocked, &title,
+                        ) {
+                            app.actions
+                                .push(Action::ToggleForwardRecipient(chat.id.clone()));
+                        }
+                        let avatar = egui::Rect::from_center_size(
+                            pos2(rect.left() + 23.0, rect.center().y),
+                            egui::Vec2::splat(38.0),
+                        );
+                        let picture = app.avatar(&chat.id);
+                        super::widgets::paint_avatar(
+                            ui,
+                            &palette,
+                            avatar,
+                            &title,
+                            &chat.id,
+                            picture.as_deref(),
+                        );
+                        let line = super::widgets::line(
+                            ui,
+                            &title,
+                            theme::medium(14.5),
+                            palette.text,
+                            rect.width() - 90.0,
+                            1,
+                        );
+                        let colour = if blocked {
+                            palette.secondary
+                        } else {
+                            palette.text
+                        };
+                        line.paint(
+                            ui,
+                            pos2(rect.left() + 50.0, rect.center().y - line.size().y / 2.0),
+                            colour,
+                        );
+                    }
+                    let response = if blocked {
+                        response
+                    } else {
+                        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+                    };
+                    if response.clicked() && !blocked {
                         app.actions
                             .push(Action::ToggleForwardRecipient(chat.id.clone()));
                     }
-                    let avatar = egui::Rect::from_center_size(
-                        pos2(rect.left() + 23.0, rect.center().y),
-                        egui::Vec2::splat(38.0),
-                    );
-                    let picture = app.avatar(&chat.id);
-                    super::widgets::paint_avatar(
+                }
+                if chats.is_empty() {
+                    theme::text(
                         ui,
-                        &palette,
-                        avatar,
-                        &title,
-                        &chat.id,
-                        picture.as_deref(),
-                    );
-                    let line = super::widgets::line(
-                        ui,
-                        &title,
-                        theme::medium(14.5),
-                        palette.text,
-                        rect.width() - 90.0,
-                        1,
-                    );
-                    let colour = if blocked {
-                        palette.secondary
-                    } else {
-                        palette.text
-                    };
-                    line.paint(
-                        ui,
-                        pos2(rect.left() + 50.0, rect.center().y - line.size().y / 2.0),
-                        colour,
+                        "No writable chats found",
+                        theme::regular(13.5),
+                        palette.secondary,
                     );
                 }
-                let response = if blocked {
-                    response
-                } else {
-                    response.on_hover_cursor(egui::CursorIcon::PointingHand)
-                };
-                if response.clicked() && !blocked {
-                    app.actions
-                        .push(Action::ToggleForwardRecipient(chat.id.clone()));
-                }
-            }
-            if chats.is_empty() {
-                theme::text(
-                    ui,
-                    "No writable chats found",
-                    theme::regular(13.5),
-                    palette.secondary,
-                );
-            }
-        });
+            },
+        );
     #[cfg(any(test, feature = "demo"))]
     ui.ctx().data_mut(|data| {
         data.insert_temp(egui::Id::new(("forward-layout", "list")), list.inner_rect)
     });
     #[cfg(not(any(test, feature = "demo")))]
     let _ = list;
+}
+
+/// "My status" above the chats, for one text, photo or video: it opens the
+/// status composer with the message in it. A photo or video must be
+/// downloaded first.
+/// Whether the one message being forwarded can go to My status now
+/// (`Some(true)`), once downloaded (`Some(false)`), or never (`None`).
+fn forward_status_ready(app: &App) -> Option<bool> {
+    match crate::status::forwarded_draft(&app.forwarding_one()?.content) {
+        Ok(_) => Some(true),
+        Err(reason) => (reason == "Download it first").then_some(false),
+    }
+}
+
+fn forward_to_status(app: &mut App, ui: &mut egui::Ui, ready: bool) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let title = crate::i18n::gettext(locale, "My status");
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
+    theme::reveal_focus(&response);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ready, &title));
+    if ui.is_rect_visible(rect) {
+        if response.hovered() && ready {
+            super::widgets::dialog_row_highlight(ui, rect, palette.surface_hover);
+        }
+        let avatar = egui::Rect::from_center_size(
+            pos2(rect.left() + 23.0, rect.center().y),
+            egui::Vec2::splat(38.0),
+        );
+        let me = app.me.clone().unwrap_or_default();
+        let picture = app.avatar(&me);
+        super::widgets::paint_avatar(ui, &palette, avatar, &title, &me, picture.as_deref());
+        let colour = if ready {
+            palette.text
+        } else {
+            palette.secondary
+        };
+        let line = super::widgets::line(
+            ui,
+            &title,
+            theme::medium(14.5),
+            colour,
+            rect.width() - 60.0,
+            1,
+        );
+        let hint = (!ready).then(|| {
+            super::widgets::line(
+                ui,
+                &crate::i18n::gettext(locale, "Download it first"),
+                theme::regular(12.5),
+                palette.secondary,
+                rect.width() - 60.0,
+                1,
+            )
+        });
+        let lines = line.size().y + hint.as_ref().map_or(0.0, |hint| hint.size().y + 2.0);
+        let top = rect.center().y - lines / 2.0;
+        line.paint(ui, pos2(rect.left() + 50.0, top), colour);
+        if let Some(hint) = hint {
+            hint.paint(
+                ui,
+                pos2(rect.left() + 50.0, top + line.size().y + 2.0),
+                palette.secondary,
+            );
+        }
+    }
+    if ready
+        && response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+    {
+        app.actions.push(Action::ForwardToStatus);
+    }
+    ui.add_space(4.0);
 }
 
 fn forward_footer(app: &mut App, ui: &mut egui::Ui) {
@@ -1764,6 +1869,29 @@ fn confirm_buttons(app: &mut App, ui: &mut egui::Ui, label: &str, action: Action
             }
         });
     });
+}
+
+fn confirm_delete_status(app: &mut App, ui: &mut egui::Ui, id: &str) {
+    let palette = app.palette;
+    let locale = app.locale;
+    title(
+        ui,
+        app,
+        crate::i18n::gettext(locale, "Delete this update?").as_ref(),
+    );
+    theme::paragraph(
+        ui,
+        crate::i18n::gettext(
+            locale,
+            "It is deleted for everyone it went to. This cannot be undone.",
+        ),
+        theme::regular(13.5),
+        palette.text,
+    );
+    ui.add_space(10.0);
+    if danger_button(ui, app, crate::i18n::gettext(locale, "Delete").as_ref()).clicked() {
+        app.actions.push(Action::DeleteStatus { id: id.to_owned() });
+    }
 }
 
 fn confirm_leave_group(app: &mut App, ui: &mut egui::Ui, id: &str) {

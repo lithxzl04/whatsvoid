@@ -159,6 +159,8 @@
                 wayland
               ]
             );
+            # The player's HEVC test decodes with ffmpeg, as the app does.
+            nativeCheckInputs = pkgs.lib.optionals isLinux [ pkgs.ffmpeg-headless ];
             WHATSVOID_TEST_RTL_FONT = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans.ttf";
 
             # nixpkgs' cargo setup hook makes -sys crates use system libraries
@@ -180,7 +182,8 @@
               pkgs.lib.optionalString isLinux ''
                 find $out/bin -type f -exec remove-references-to -t ${pkgs.stdenv.cc} {} +
                 wrapProgram $out/bin/whatsvoid \
-                  --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs}
+                  --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs} \
+                  --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.ffmpeg-headless ]}
               ''
               # Sign after the strip hook, which would invalidate the signature.
               # The entitlement allows microphone access for voice messages.

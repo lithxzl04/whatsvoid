@@ -2618,6 +2618,24 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.scroll_to_bottom = true;
             }
             "settings" => app.page = Page::Settings,
+            // Settings > Privacy > Status: all contacts but one.
+            "status-privacy" => {
+                app.page = Page::Settings;
+                let mut except = crate::status::Audience::new(crate::status::AudienceMode::Except);
+                except.selected.extend(
+                    crate::status::saved_contacts(app.contacts.values(), app.me.as_deref(), |_| {
+                        false
+                    })
+                    .first()
+                    .map(|contact| contact.id.clone()),
+                );
+                app.status_privacy = Some(Some(except.clone()));
+                app.status_privacy_edit = Some(crate::status::PrivacyEdit {
+                    audience: Some(except),
+                    ..Default::default()
+                });
+                app.dialog = Some(Dialog::StatusPrivacy);
+            }
             choice if choice.starts_with("settings-search=") => {
                 app.page = Page::Settings;
                 app.settings_search = choice["settings-search=".len()..].to_owned();
@@ -2768,6 +2786,101 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             // chat that was open, that chat beside the history; with a row
             // picked, that row's chat at the call.
             // The Missed chip picked, and with no missed call to show.
+            // The Status tab, with a few contacts' updates and our own, and
+            // with the first contact's update open in the viewer.
+            "status"
+            | "status-open"
+            | "status-compose"
+            | "status-compose-long"
+            | "status-audience"
+            | "status-mine"
+            | "status-viewers" => {
+                app.page = Page::Status;
+                app.blocklist.ids = Some(Default::default());
+                let now = crate::util::now();
+                let me = app.me.clone().unwrap_or_default();
+                let authors: Vec<String> = app
+                    .chats
+                    .iter()
+                    .filter(|chat| chat.id.ends_with("@s.whatsapp.net") && chat.id != me)
+                    .take(3)
+                    .map(|chat| chat.id.clone())
+                    .chain([me.clone()])
+                    .collect();
+                // Two contacts have seen ours, and the second's are muted.
+                let viewers: Vec<(String, i64)> = authors
+                    .iter()
+                    .take(2)
+                    .enumerate()
+                    .map(|(index, id)| (id.clone(), now - 120 * (index as i64 + 1)))
+                    .collect();
+                app.status_mutes = authors.get(1).cloned().into_iter().collect();
+                app.statuses = authors
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, sender)| crate::status::Item {
+                        id: format!("demo-status-{index}"),
+                        own: index == 3,
+                        sender,
+                        name: None,
+                        timestamp: now - 600 * (index as i64 + 1),
+                        content: Content::Text {
+                            text: "A day outside".into(),
+                            preview: None,
+                        },
+                        background: Some(0xff24_5c4b),
+                        thumbnail: None,
+                        // One contact already watched, for the Viewed section.
+                        seen: index == 2,
+                        viewers: if index == 3 {
+                            viewers.clone()
+                        } else {
+                            Vec::new()
+                        },
+                    })
+                    .collect();
+                if part == "status-open"
+                    && let Some(first) = app.statuses.first()
+                {
+                    app.status_view = Some(crate::status::Viewing::new(&first.sender, &first.id));
+                }
+                // Our own update open, and who has seen it.
+                if (part == "status-mine" || part == "status-viewers")
+                    && let Some(mine) = app.statuses.iter().find(|item| item.own).cloned()
+                {
+                    app.status_view = Some(crate::status::Viewing::new(&mine.sender, &mine.id));
+                    if part == "status-viewers" {
+                        app.dialog = Some(Dialog::StatusViewers(mine.id));
+                    }
+                }
+                // Writing a text update, then choosing who sees it: all but
+                // one of the saved contacts.
+                if part == "status-compose"
+                    || part == "status-compose-long"
+                    || part == "status-audience"
+                {
+                    let mut compose = crate::status::Compose::new();
+                    compose.draft.text = if part == "status-compose-long" {
+                        "Spent the whole day outside. ".repeat(23).trim_end().into()
+                    } else {
+                        "A day outside".into()
+                    };
+                    if part == "status-audience" {
+                        compose.step = crate::status::Step::Audience;
+                        let mut audience =
+                            crate::status::Audience::new(crate::status::AudienceMode::Except);
+                        audience.selected.extend(
+                            crate::status::saved_contacts(app.contacts.values(), Some(&me), |_| {
+                                false
+                            })
+                            .first()
+                            .map(|contact| contact.id.clone()),
+                        );
+                        compose.audience = Some(audience);
+                    }
+                    app.status_compose = Some(compose);
+                }
+            }
             "calls" | "calls-chat" | "calls-info" | "new-call" | "calls-missed"
             | "calls-missed-none" | "calls-link" => {
                 app.page = Page::Calls;
@@ -9839,6 +9952,14 @@ mod tests {
             "react-picker-empty",
             "react-custom",
             "react-other",
+            "status",
+            "status-open",
+            "status-mine",
+            "status-viewers",
+            "status-compose",
+            "status-compose-long",
+            "status-audience",
+            "status-privacy",
             "calls",
             "calls-chat",
             "calls-info",
@@ -10017,6 +10138,20 @@ mod tests {
             ("settings", wide),
             ("settings", narrow),
             ("calls", wide),
+            ("status", wide),
+            ("status", narrow),
+            ("status-open", wide),
+            ("status-open", narrow),
+            ("status-mine", wide),
+            ("status-viewers", wide),
+            ("status-viewers", narrow),
+            ("status-compose-long", wide),
+            ("status-compose-long", narrow),
+            ("status-privacy", wide),
+            ("status-privacy", narrow),
+            ("status-compose", wide),
+            ("status-audience", wide),
+            ("status-audience", narrow),
             ("calls-info", wide),
             ("calls-info", narrow),
             // The rail beside the list, and alone beside a hidden list.
@@ -17989,11 +18124,19 @@ mod tests {
                 .map(|(_, node)| node)
                 .collect();
         }
-        let bells: Vec<_> = nodes
+        // Top to bottom: the tree's nodes come in no particular order.
+        let mut bells: Vec<_> = nodes
             .iter()
             .filter(|node| node.label() == Some("Mute notifications"))
-            .map(|node| node.toggled() == Some(egui::accesskit::Toggled::True))
+            .map(|node| {
+                (
+                    node.bounds().map_or(0.0, |bounds| bounds.y0),
+                    node.toggled() == Some(egui::accesskit::Toggled::True),
+                )
+            })
             .collect();
+        bells.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let bells: Vec<_> = bells.into_iter().map(|(_, on)| on).collect();
         assert_eq!(bells, [false, true], "one bell per account, the second on");
         // Only the muted account's row says so, not the one on screen.
         let said: Vec<_> = nodes
@@ -22820,6 +22963,7 @@ mod tests {
                 Stop::ChatSearch,
                 Stop::Messages,
                 Stop::Chats,
+                Stop::Status,
                 Stop::Calls,
                 Stop::Starred,
                 Stop::Archived,
@@ -22937,6 +23081,7 @@ mod tests {
                         Stop::ChatSearch,
                         Stop::Messages,
                         Stop::Chats,
+                        Stop::Status,
                         Stop::Calls,
                         Stop::Starred,
                         Stop::Archived,
@@ -25678,7 +25823,7 @@ mod rail_tests {
                 header.left() >= rail.right(),
                 "{macos}: the list is beside it"
             );
-            let top = [Destination::Chats, Destination::Calls]
+            let top = [Destination::Chats, Destination::Status, Destination::Calls]
                 .map(|destination| destination_rect(&ctx, destination));
             let starred = destination_rect(&ctx, Destination::Starred);
             let shown_starred = starred;
@@ -25688,7 +25833,10 @@ mod rail_tests {
             for rect in top.iter().chain([&starred, &settings, &me]) {
                 assert!(rail.contains_rect(*rect), "{macos}: {rect:?} in {rail:?}");
             }
-            assert!(top[0].bottom() <= top[1].top());
+            // Chats, Status and Calls in that order, none over another.
+            for pair in top.windows(2) {
+                assert!(pair[0].bottom() <= pair[1].top(), "{macos}: {pair:?}");
+            }
             // Starred heads the bottom group, a plate and a gap above
             // Archived, or Settings when nothing is archived or locked.
             let below = if Destination::Archived.offered(&app) {
@@ -25701,7 +25849,7 @@ mod rail_tests {
                 "{macos}: Starred directly above the next bottom button: {starred:?} {below:?}"
             );
             assert!(
-                starred.top() > top[1].bottom() + 100.0,
+                starred.top() > top[2].bottom() + 100.0,
                 "{macos}: at the foot"
             );
             assert_eq!(starred.size(), egui::vec2(36.0, 36.0));
@@ -25740,12 +25888,14 @@ mod rail_tests {
             let chats = destination_rect(&ctx, Destination::Chats);
             let starred = destination_rect(&ctx, Destination::Starred);
             let settings = destination_rect(&ctx, Destination::Settings);
+            let status = destination_rect(&ctx, Destination::Status);
             let calls = destination_rect(&ctx, Destination::Calls);
             let show = stop_rect(&ctx, Stop::Sidebar).expect("Show the chat list");
             assert!(rail.contains_rect(show) && show.top() >= calls.bottom());
             // Nothing the list's toggle leaves in place moves.
             assert_eq!(chats, top[0], "{macos}: Chats stays put");
-            assert_eq!(calls, top[1], "{macos}: Calls stays put");
+            assert_eq!(status, top[1], "{macos}: Status stays put");
+            assert_eq!(calls, top[2], "{macos}: Calls stays put");
             assert_eq!(starred, shown_starred, "{macos}: Starred stays put");
             assert_eq!(settings, shown_settings, "{macos}: Settings stays put");
             let first = app.visible_chats()[0].id.clone();
@@ -25833,6 +25983,7 @@ mod rail_tests {
                     }
                     let mut expected = vec![
                         Stop::Chats,
+                        Stop::Status,
                         Stop::Calls,
                         Stop::Starred,
                         Stop::Archived,
@@ -26190,8 +26341,8 @@ mod rail_tests {
         );
     }
 
-    /// Calls and Starred are left through Chats or Escape, and Ctrl+Shift+1
-    /// and Ctrl+Shift+2 lead to Chats and Calls from anywhere.
+    /// Calls, Status and Starred are left through Chats or Escape, and
+    /// Ctrl+Shift+1, 2 and 3 lead to Chats, Calls and Status from anywhere.
     #[test]
     fn escape_and_the_shortcuts_return_to_the_chats() {
         let (mut app, ctx) = open("calls-chat", false);
@@ -26219,6 +26370,21 @@ mod rail_tests {
             1180.0,
             vec![shifted(egui::Key::Exclamationmark, egui::Key::Num1)],
         );
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        assert_eq!(app.page, Page::Chats);
+        assert_eq!(app.open_chat.as_deref(), Some(chat.as_str()));
+
+        // Status, by its shortcut, and back by Escape, the chat still open.
+        frame(
+            &mut app,
+            &ctx,
+            1180.0,
+            vec![shifted(egui::Key::Num3, egui::Key::Num3)],
+        );
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        assert_eq!(app.page, Page::Status);
+        assert!(Destination::Status.lit(&app) && !Destination::Chats.lit(&app));
+        frame(&mut app, &ctx, 1180.0, vec![escape()]);
         frame(&mut app, &ctx, 1180.0, Vec::new());
         assert_eq!(app.page, Page::Chats);
         assert_eq!(app.open_chat.as_deref(), Some(chat.as_str()));
