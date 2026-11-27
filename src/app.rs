@@ -8759,6 +8759,7 @@ impl App {
                 // over one a run is still fetching.
                 self.video.stop();
                 self.voice_wanted = None;
+                self.video_wanted = None;
                 self.cancel_sticker_sound();
                 self.voice_chat = self.open_chat.clone();
                 self.voice_clip_chat = self.open_chat.clone();
@@ -9822,10 +9823,12 @@ impl App {
                 self.backend.send(Command::MuteStatus { id: sender, muted });
             }
             Action::PlayStatusVideo { sender, id, path } => {
-                // One sound at a time, as for a chat's video.
+                // One sound at a time, as for a chat's video, and a chat
+                // video still downloading must not take over when it lands.
                 self.player.stop();
                 self.voice_chat = None;
                 self.voice_wanted = None;
+                self.video_wanted = None;
                 self.cancel_sticker_sound();
                 self.video
                     .toggle(&crate::status::video_key(&sender, &id), &path);
@@ -11270,6 +11273,7 @@ impl App {
     fn play_voice(&mut self, message: String, path: PathBuf) {
         self.video.stop();
         self.voice_wanted = None;
+        self.video_wanted = None;
         self.cancel_sticker_sound();
         self.voice_chat = self.open_chat.clone();
         self.voice_clip_chat = self.open_chat.clone();
@@ -26401,6 +26405,52 @@ mod tests {
                 .any(|action| matches!(action, Action::PlayVoice { .. }))
         );
         assert!(app.motion_playing.is_some(), "the sound stays asked for");
+    }
+
+    /// A video clicked while not yet downloaded does not take over, when it
+    /// lands, from a voice message or Status video the reader started since.
+    #[test]
+    fn a_video_landing_late_does_not_stop_newer_playback() {
+        let chat = "1@s.whatsapp.net";
+        let later = [
+            (
+                "a voice message",
+                Action::PlayVoice {
+                    message: "first".into(),
+                    path: "first.ogg".into(),
+                },
+            ),
+            (
+                "a voice message sought",
+                Action::SeekVoice {
+                    message: "first".into(),
+                    path: "first.ogg".into(),
+                    fraction: 0.5,
+                },
+            ),
+            (
+                "a Status video",
+                Action::PlayStatusVideo {
+                    sender: "15550002222@s.whatsapp.net".into(),
+                    id: "update".into(),
+                    path: "status/update.mp4".into(),
+                },
+            ),
+        ];
+        for (what, action) in later {
+            let mut app = app();
+            let ctx = egui::Context::default();
+            app.chats.push(Chat::new(chat.into(), "Ada".into()));
+            app.open_chat(chat.into());
+            app.conversations
+                .entry(chat.into())
+                .or_default()
+                .merge(vec![voice(chat, "first", 1, Some("first.ogg"))], false);
+            app.apply(Action::PlayVideoWhenDownloaded("clip".into()), &ctx);
+            assert!(app.video_wanted.is_some());
+            app.apply(action, &ctx);
+            assert!(app.video_wanted.is_none(), "{what} left the video waiting");
+        }
     }
 
     #[test]
