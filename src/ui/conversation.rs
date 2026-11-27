@@ -10500,8 +10500,9 @@ fn sticker_sound(
     }
 }
 
-/// Whether an audio sticker's sound is playing. When it starts, the
-/// sticker's animation starts over, so picture and sound begin together.
+/// Whether an audio sticker's sound is playing. While it plays, the
+/// sticker's animation runs on a clock started with it, so picture and sound
+/// keep together however long its frames take to decode.
 pub(crate) fn sound_in_step(
     ctx: &egui::Context,
     id: egui::Id,
@@ -10509,10 +10510,15 @@ pub(crate) fn sound_in_step(
     state: crate::audio::State,
 ) -> bool {
     let playing = matches!(state, crate::audio::State::Playing);
-    let was =
-        ctx.data_mut(|data| std::mem::replace(data.get_temp_mut_or_default::<bool>(id), playing));
-    if playing && !was {
-        animation::restart(ctx, path);
+    // When the sound started: the picture keeps to it while its frames
+    // decode, rather than starting late.
+    let since = ctx.data_mut(|data| {
+        let since = data.get_temp_mut_or_default::<Option<std::time::Instant>>(id);
+        *since = playing.then(|| since.unwrap_or_else(std::time::Instant::now));
+        *since
+    });
+    if let Some(since) = since {
+        animation::align(ctx, path, since);
     }
     playing
 }

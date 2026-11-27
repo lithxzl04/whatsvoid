@@ -336,6 +336,22 @@ pub fn restart(ctx: &egui::Context, path: &Path) {
     }
 }
 
+/// Runs a moving `path` on a clock that began at `since`, so an audio
+/// sticker shows the frame its sound has reached, also when its frames
+/// finished decoding after the sound started (a paused one holds only its
+/// poster, and a fresh decode starts its clock when it lands).
+pub fn align(ctx: &egui::Context, path: &Path, since: Instant) {
+    let cache = cache(ctx);
+    let mut animations = cache.0.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(Entry::Ready(playing)) = animations.entries.get_mut(path)
+        && playing.complete
+        && playing.frames.len() > 1
+    {
+        playing.started = since;
+        playing.animating = true;
+    }
+}
+
 /// Forgets what is known of `path`, a failure included, so the file there is
 /// decoded afresh the next time it is drawn.
 pub fn forget(ctx: &egui::Context, path: &Path) {
@@ -1436,6 +1452,58 @@ mod tests {
         });
         output.textures_delta.clear();
         assert_eq!(resumed, Some(first));
+    }
+
+    /// Frames that land after a sound started run on the sound's clock: 90
+    /// seconds in, a loop of two one-minute frames shows its second.
+    #[test]
+    fn an_aligned_animation_shows_the_frame_its_sound_has_reached() {
+        let ctx = egui::Context::default();
+        let path = PathBuf::from("aligned.webp");
+        let frames: Vec<_> = [egui::Color32::WHITE, egui::Color32::BLACK]
+            .into_iter()
+            .enumerate()
+            .map(|(index, color)| {
+                (
+                    ctx.load_texture(
+                        format!("aligned-frame-{index}"),
+                        ColorImage::new([1, 1], vec![color]),
+                        TextureOptions::LINEAR,
+                    ),
+                    Duration::from_secs(60),
+                )
+            })
+            .collect();
+        let second = frames[1].0.id();
+        // As a decode that just landed leaves it: moving from now.
+        cache(&ctx)
+            .0
+            .lock()
+            .expect("animation cache")
+            .entries
+            .insert(
+                path.clone(),
+                Entry::Ready(Playing {
+                    frames,
+                    total: Duration::from_secs(120),
+                    started: Instant::now(),
+                    last_drawn: Instant::now(),
+                    animating: true,
+                    played_in: 0,
+                    complete: true,
+                    upgrading: false,
+                }),
+            );
+        align(&ctx, &path, Instant::now() - Duration::from_secs(90));
+        let mut shown = None;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(50.0, 50.0), egui::Sense::hover());
+            if let Frame::Ready(texture) = frame(ui, &path, rect, true) {
+                shown = Some(texture.id());
+            }
+        });
+        output.textures_delta.clear();
+        assert_eq!(shown, Some(second));
     }
 
     #[test]
