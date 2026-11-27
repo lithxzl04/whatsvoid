@@ -16486,6 +16486,40 @@ mod tests {
         found
     }
 
+    /// The Status tab's empty pane is the chats' one with another icon: its
+    /// note lands where the chats' note does, not lower or smaller.
+    #[test]
+    fn status_empty_pane_is_level_with_the_chats_one() {
+        // The frame's own shapes: egui drains `ctx.graphics` into them when
+        // the pass ends.
+        fn note(shapes: &[egui::epaint::ClippedShape], needle: &str) -> Option<egui::Pos2> {
+            shapes.iter().find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == needle => {
+                    Some(egui::Rect::from_min_size(text.pos, text.galley.size()).center())
+                }
+                _ => None,
+            })
+        }
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        app.open_chat = None;
+        frame_sized(&mut app, &ctx, 700.0, Vec::new());
+        let shapes = frame_sized(&mut app, &ctx, 700.0, Vec::new());
+        let chats = note(&shapes, "Select a chat on the left.")
+            .expect("the chats' empty pane shows its note");
+        app.page = Page::Status;
+        app.status_view = None;
+        frame_sized(&mut app, &ctx, 700.0, Vec::new());
+        let shapes = frame_sized(&mut app, &ctx, 700.0, Vec::new());
+        let status = note(&shapes, "Updates stay for 24 hours.")
+            .expect("the Status empty pane shows its note");
+        assert!(
+            (chats - status).length() < 1.0,
+            "chats' note at {chats:?}, Status' at {status:?}"
+        );
+    }
+
     /// The pinned page shows each pin's notice beside the message it names,
     /// rather than every notice together at the end of the transcript.
     #[test]

@@ -671,22 +671,33 @@ pub fn viewers(app: &mut App, ui: &mut egui::Ui, id: &str) {
         });
 }
 
-/// The note shown with no update open.
+/// The note shown with no update open: the chats' empty pane
+/// (`conversation::empty`) at the same place and sizes, with the Status icon
+/// in its disc.
 fn empty(app: &App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    // Level with the chats' empty pane, whose text sits at the middle.
-    ui.add_space((ui.available_height() / 2.0 - 90.0).max(0.0));
-    Frame::new()
-        .inner_margin(Margin::symmetric(24, 0))
-        .show(ui, |ui| {
-            widgets::empty_state(
-                ui,
-                &palette,
-                Icon::Status,
-                &gettext(app.locale, "Status"),
-                &gettext(app.locale, "Updates stay for 24 hours."),
-            );
-        });
+    let center = ui.max_rect().center() - vec2(0.0, 30.0);
+    let disc = center - vec2(0.0, 60.0);
+    ui.painter().circle_filled(disc, 36.0, palette.surface);
+    // The glyph's share of the disc, as `theme::logo` draws the chats' one.
+    let glyph = 72.0 * 0.674;
+    Icon::Status
+        .image(palette.dim, glyph)
+        .paint_at(ui, Rect::from_center_size(disc, Vec2::splat(glyph)));
+    ui.painter().text(
+        center,
+        Align2::CENTER_CENTER,
+        gettext(app.locale, "Status"),
+        theme::bold(24.0),
+        palette.text,
+    );
+    ui.painter().text(
+        center + vec2(0.0, 30.0),
+        Align2::CENTER_CENTER,
+        gettext(app.locale, "Updates stay for 24 hours."),
+        theme::regular(14.0),
+        palette.secondary,
+    );
 }
 
 /// The composer, in place of the viewer: the update being written, then who
