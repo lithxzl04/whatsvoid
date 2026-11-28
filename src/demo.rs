@@ -1243,6 +1243,8 @@ fn animated_sticker_sample(app: &mut App) {
         .chars()
         .filter_map(make)
         .collect();
+    // The second one was a sound sticker, and sends with its sound.
+    app.sticker_sounds = animated.iter().skip(1).take(1).cloned().collect();
     app.stickers = animated.into_iter().chain(app.stickers.clone()).collect();
 }
 

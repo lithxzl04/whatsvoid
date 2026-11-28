@@ -1343,6 +1343,7 @@ fn sticker_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         locale,
         animate: app.window_focused,
         local: &local,
+        sounds: &app.sticker_sounds,
     };
     let mut choices = StickerChoices::default();
     let mut delete_pack = None;
@@ -1704,6 +1705,8 @@ struct GridContext<'a> {
     animate: bool,
     /// Local packs a sticker can be filed into.
     local: &'a [StickerPack],
+    /// Stickers that send with their sound.
+    sounds: &'a std::collections::HashSet<PathBuf>,
 }
 
 /// Sticker tiles. Click sends; right-click saves, removes, or files the tile
@@ -1740,6 +1743,16 @@ fn sticker_grid(
                         .data_mut(|data| data.insert_temp(first_tile_id(), rect));
                 }
                 paint_tile(ui, palette, path, rect, response.hovered(), animate);
+                if grid.sounds.contains(path) && ui.is_rect_visible(rect) {
+                    // It sends with its sound, as the speaker on its bubble says.
+                    let badge = Rect::from_min_size(rect.min + vec2(3.0, 3.0), Vec2::splat(18.0));
+                    ui.painter().circle_filled(
+                        badge.center(),
+                        9.0,
+                        egui::Color32::from_black_alpha(140),
+                    );
+                    theme::paint_icon(ui, Icon::Volume2, badge, 11.0, egui::Color32::WHITE);
+                }
                 egui::Popup::context_menu(&response)
                     .width(menu_width)
                     .frame(widgets::menu_frame(palette))

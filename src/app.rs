@@ -4458,11 +4458,13 @@ impl App {
                 recent,
                 received,
                 emojis,
+                sounds,
             } => {
                 self.stickers_saved = favorites;
                 self.sticker_packs = packs;
                 self.stickers = recent;
                 self.stickers_received = received;
+                self.sticker_sounds = sounds;
                 self.stickers_pending = false;
                 self.sticker_import_pending = false;
                 // The picker belongs to the account on screen.
@@ -16418,6 +16420,7 @@ mod tests {
             recent: Vec::new(),
             received: Vec::new(),
             emojis: std::collections::HashMap::new(),
+            sounds: Default::default(),
         }
     }
 

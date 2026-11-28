@@ -1103,6 +1103,7 @@ pub async fn run(
         sticker_fetches: HashSet::new(),
         sticker_downloads: HashSet::new(),
         recent_hashes: HashMap::new(),
+        sticker_sounds: HashMap::new(),
         emoji_cache: HashMap::new(),
         favorite_fetches: HashSet::new(),
         sticker_pace: Default::default(),
@@ -1719,6 +1720,9 @@ struct Worker {
     /// Cancel flags of the files being sent.
     /// Content hashes of the stickers last listed in Recent, by file.
     recent_hashes: HashMap<PathBuf, String>,
+    /// The stickers last listed in Recent or Received whose message carried
+    /// a sound, as sent: picking one sends the sound again.
+    sticker_sounds: HashMap<PathBuf, wa::message::StickerMessage>,
     /// Sticker emojis by file, with the size and time they were read at.
     emoji_cache: HashMap<PathBuf, EmojiStamp>,
     /// Favorite stickers being fetched from the phone's list, by hash.
@@ -12018,13 +12022,35 @@ impl Worker {
         let commands = self.commands.clone();
         let dir = self.dirs.media_cache_dir();
         let me = self.me();
+        let sound = self.sticker_sounds.get(&path).cloned();
         tokio::spawn(async move {
             let outcome = async {
                 let bytes = tokio::fs::read(&path)
                     .await
                     .map_err(|error| error.to_string())?;
-                let prepared = prepare_sticker(&client, bytes).await?;
-                quoted_outbound(&client, &chat, &me, &dir, prepared, None, Vec::new(), quote).await
+                let Some(sent) = sound else {
+                    let prepared = prepare_sticker(&client, bytes).await?;
+                    return quoted_outbound(
+                        &client,
+                        &chat,
+                        &me,
+                        &dir,
+                        prepared,
+                        None,
+                        Vec::new(),
+                        quote,
+                    )
+                    .await;
+                };
+                // The quote goes on the sticker itself: the wrapper around
+                // it carries none.
+                let mut prepared = resent_sound_sticker(sent, bytes);
+                let shown = attach_quote(&mut prepared.message, quote)?;
+                wrap_sound_sticker(&mut prepared.message);
+                let (mut row, raw) =
+                    file_outbound(&client, &chat, &me, &dir, prepared, None, Vec::new()).await?;
+                row.quoted = shown;
+                Ok((row, raw))
             }
             .await;
             match outcome {
@@ -14041,6 +14067,42 @@ async fn prepare_document(
 }
 
 /// Uploads a WebP sticker and builds its message without a library builder.
+/// A sound sticker picked again: the sticker as it was sent, its sound
+/// included, reusing both uploads rather than sending the picture alone.
+/// shortcut: an upload old enough to have left WhatsApp's servers no longer
+/// downloads for the recipient, as with a forward; re-upload if that shows.
+fn resent_sound_sticker(mut sticker: wa::message::StickerMessage, bytes: Vec<u8>) -> Prepared {
+    sticker.context_info = MessageField::none();
+    let content = Content::Sticker {
+        media: media(
+            Some(&"image/webp".to_owned()),
+            Some(bytes.len() as u64),
+            sticker.width,
+            sticker.height,
+        ),
+        animated: sticker.is_animated.unwrap_or(false),
+        audio: Some(Default::default()),
+    };
+    let mut message = wa::Message::default();
+    message.sticker_message = MessageField::some(sticker);
+    Prepared {
+        message,
+        content,
+        thumbnail: None,
+        bytes,
+        mime: "image/webp".to_owned(),
+        file_name: None,
+    }
+}
+
+/// Wraps a sticker carrying a sound in `audioStickerMessage`, as the phone
+/// sends one; the library then sends it with `mediatype="sticker"`.
+fn wrap_sound_sticker(message: &mut wa::Message) {
+    let mut wrapper = wa::message::FutureProofMessage::default();
+    wrapper.message = MessageField::some(std::mem::take(message));
+    message.audio_sticker_message = MessageField::some(wrapper);
+}
+
 async fn prepare_sticker(client: &Client, bytes: Vec<u8>) -> Result<Prepared, String> {
     let (animated, width, height) = tokio::task::spawn_blocking({
         let bytes = bytes.clone();
@@ -18852,6 +18914,41 @@ mod tests {
         ));
     }
 
+    /// A sound sticker picked again goes as the phone sends one: wrapped, its
+    /// sound kept, no context from where it was first sent, and as a sticker.
+    #[test]
+    fn a_picked_sound_sticker_goes_wrapped_with_its_sound() {
+        let mut audio = wa::message::AudioMessage::default();
+        audio.mimetype = Some("audio/ogg; codecs=opus".into());
+        let mut sticker = wa::message::StickerMessage::default();
+        sticker.mimetype = Some("image/webp".into());
+        sticker.is_animated = Some(true);
+        sticker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(Box::new(
+            audio,
+        )));
+        sticker.context_info = MessageField::some(wa::ContextInfo::default());
+
+        let mut prepared = resent_sound_sticker(sticker, b"webp".to_vec());
+        assert!(matches!(
+            prepared.content,
+            Content::Sticker {
+                animated: true,
+                audio: Some(_),
+                ..
+            }
+        ));
+        wrap_sound_sticker(&mut prepared.message);
+        let message = &prepared.message;
+        assert!(!message.sticker_message.is_set());
+        let sent = sticker_of(message).expect("a sticker inside the wrapper");
+        assert!(sent.audio.is_some());
+        assert!(!sent.context_info.is_set());
+        assert_eq!(
+            whatsapp_rust::wacore::send::media_type_from_message(message),
+            Some("sticker")
+        );
+    }
+
     #[test]
     fn forwarding_our_own_message_carries_no_forwarded_mark() {
         let original = wa::Message::text_with_context("good morning", wa::ContextInfo::default());
@@ -20708,6 +20805,7 @@ mod receipt_tests {
             sticker_fetches: HashSet::new(),
             sticker_downloads: HashSet::new(),
             recent_hashes: HashMap::new(),
+            sticker_sounds: HashMap::new(),
             emoji_cache: HashMap::new(),
             favorite_fetches: HashSet::new(),
             sticker_pace: Default::default(),

@@ -518,6 +518,10 @@ back. Clips over 64 MiB are not downloaded.
 
 An audio sticker has a speaker in its corner. Click it to download the
 sticker's sound to the local cache and play it; click again to stop it.
+Forwarding one keeps its sound, and so does sending one from the picker's
+Recent or Received shelf, where it shows the same speaker. A sticker
+from your phone's recents or your favorites sends as a picture only, since
+WhatsApp does not sync their sound.
 
 ## Polls
 

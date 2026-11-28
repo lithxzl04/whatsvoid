@@ -1524,6 +1524,8 @@ pub enum Event {
         recent: Vec<PathBuf>,
         received: Vec<PathBuf>,
         emojis: std::collections::HashMap<PathBuf, Vec<String>>,
+        /// Recent and Received stickers that carry a sound.
+        sounds: std::collections::HashSet<PathBuf>,
     },
     Media {
         card: Option<usize>,

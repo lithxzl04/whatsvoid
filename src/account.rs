@@ -85,6 +85,8 @@ pub struct Account {
     pub uploads: Vec<crate::model::Upload>,
     pub stickers: Vec<PathBuf>,
     pub stickers_received: Vec<PathBuf>,
+    /// Recent and Received stickers that carry a sound.
+    pub sticker_sounds: std::collections::HashSet<PathBuf>,
     pub stickers_saved: Vec<PathBuf>,
     pub sticker_packs: Vec<StickerPack>,
     pub stickers_pending: bool,
@@ -232,6 +234,7 @@ impl Account {
             uploads: Vec::new(),
             stickers: Vec::new(),
             stickers_received: Vec::new(),
+            sticker_sounds: Default::default(),
             stickers_saved: Vec::new(),
             sticker_packs: Vec::new(),
             stickers_pending: false,

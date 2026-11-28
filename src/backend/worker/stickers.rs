@@ -307,14 +307,20 @@ fn archived_hash(sticker: &crate::archive::ArchivedSticker) -> String {
         .as_deref()
         .and_then(|raw| wa::Message::decode_from_slice(raw).ok())
         .and_then(|message| {
-            let base = message.outer_base();
-            let sticker = base.sticker_message.as_option()?;
+            let sticker = sticker_of(message.outer_base())?;
             sticker_hash(
                 sticker.file_sha256.as_deref(),
                 sticker.file_enc_sha256.as_deref(),
             )
         })
         .unwrap_or_else(|| sticker.path.display().to_string())
+}
+
+/// The sticker an archived sticker message sent, when it carried a sound.
+fn sound_sticker(sticker: &crate::archive::ArchivedSticker) -> Option<wa::message::StickerMessage> {
+    let message = wa::Message::decode_from_slice(sticker.raw.as_deref()?).ok()?;
+    let sent = sticker_of(message.outer_base())?;
+    sent.audio.is_some().then(|| sent.clone())
 }
 
 impl Worker {
@@ -327,6 +333,22 @@ impl Worker {
         let hidden = |hash: &str, used: i64| removed.get(hash).is_some_and(|at| *at >= used);
         let mut seen = HashSet::new();
         let mut list: Vec<(i64, PathBuf, String)> = Vec::new();
+        let mut sounds = HashMap::new();
+        // Ours first: the phone's copy of a sticker carries no sound.
+        match self.archive.recent_stickers(80, true) {
+            Ok(rows) => {
+                for sticker in rows {
+                    let hash = archived_hash(&sticker);
+                    if !hidden(&hash, sticker.last_used) && seen.insert(hash.clone()) {
+                        if let Some(sent) = sound_sticker(&sticker) {
+                            sounds.insert(sticker.path.clone(), sent);
+                        }
+                        list.push((sticker.last_used, sticker.path, hash));
+                    }
+                }
+            }
+            Err(error) => log::warn!("could not list stickers: {error}"),
+        }
         if let Ok(phone) = self.archive.phone_stickers() {
             for sticker in phone {
                 if let Some(path) = sticker.path
@@ -337,17 +359,6 @@ impl Worker {
                     list.push((sticker.last_used, path, sticker.hash));
                 }
             }
-        }
-        match self.archive.recent_stickers(80, true) {
-            Ok(rows) => {
-                for sticker in rows {
-                    let hash = archived_hash(&sticker);
-                    if !hidden(&hash, sticker.last_used) && seen.insert(hash.clone()) {
-                        list.push((sticker.last_used, sticker.path, hash));
-                    }
-                }
-            }
-            Err(error) => log::warn!("could not list stickers: {error}"),
         }
         list.sort_by_key(|(when, _, _)| std::cmp::Reverse(*when));
         self.recent_hashes = list
@@ -373,8 +384,13 @@ impl Worker {
                 Ok(rows) => rows
                     .into_iter()
                     .filter(|sticker| seen.insert(archived_hash(sticker)))
-                    .map(|sticker| sticker.path)
                     .take(RECEIVED_SHELF)
+                    .map(|sticker| {
+                        if let Some(sent) = sound_sticker(&sticker) {
+                            sounds.insert(sticker.path.clone(), sent);
+                        }
+                        sticker.path
+                    })
                     .collect(),
                 Err(error) => {
                     log::warn!("could not list received stickers: {error}");
@@ -396,7 +412,9 @@ impl Worker {
             recent,
             received,
             emojis,
+            sounds: sounds.keys().cloned().collect(),
         });
+        self.sticker_sounds = sounds;
     }
 
     /// The emojis each sticker file is tagged with, read from its metadata
@@ -1729,6 +1747,74 @@ mod tests {
         worker.emit_stickers();
 
         assert_eq!(received_listed(&events), Some(vec![newest]));
+    }
+
+    /// A received sticker whose message carried a sound is listed as one that
+    /// sends with it, kept as it was sent; a plain sticker is not.
+    #[test]
+    fn a_received_sound_sticker_is_listed_with_its_sound() {
+        use crate::model::{Content, Media, MediaState};
+        let (mut worker, root, events, _commands) = sticker_worker();
+        let chat = "a@s.whatsapp.net";
+        worker.archive.ensure_chat(chat, "A").expect("chat");
+        let plain = receive_sticker(
+            &worker,
+            root.path(),
+            chat,
+            "plain",
+            10,
+            &sticker_bytes("plain"),
+        );
+        let loud = root.path().join("loud.webp");
+        std::fs::write(&loud, sticker_bytes("loud")).expect("writes");
+        let mut message = crate::archive::tests::message(chat, "loud", 20, false);
+        message.content = Content::Sticker {
+            media: Media {
+                mime: "image/webp".into(),
+                size: 4,
+                width: Some(512),
+                height: Some(512),
+                album: None,
+                path: Some(loud.clone()),
+                state: MediaState::Idle,
+            },
+            animated: true,
+            audio: Some(Default::default()),
+        };
+        let raw = {
+            let mut audio = wa::message::AudioMessage::default();
+            audio.mimetype = Some("audio/ogg; codecs=opus".into());
+            let mut sticker = wa::message::StickerMessage::default();
+            sticker.file_sha256 = Some(vec![7; 32]);
+            sticker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(Box::new(
+                audio,
+            )));
+            let mut inner = wa::Message::default();
+            inner.sticker_message = MessageField::some(sticker);
+            let mut wrapper = wa::message::FutureProofMessage::default();
+            wrapper.message = MessageField::some(inner);
+            let mut proto = wa::Message::default();
+            proto.audio_sticker_message = MessageField::some(wrapper);
+            proto
+        }
+        .encode_to_vec();
+        worker
+            .archive
+            .insert_message(&message, Some(&raw))
+            .expect("inserted");
+
+        worker.emit_stickers();
+
+        let sounds = events
+            .try_iter()
+            .filter_map(|event| match event {
+                Event::Stickers { sounds, .. } => Some(sounds),
+                _ => None,
+            })
+            .last()
+            .expect("the picker was told");
+        assert!(sounds.contains(&loud) && !sounds.contains(&plain));
+        assert!(worker.sticker_sounds[&loud].audio.is_some());
     }
 
     /// A picker opened while lock state was unknown got an empty Received
