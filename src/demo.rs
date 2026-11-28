@@ -2819,7 +2819,9 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             | "status-compose-long"
             | "status-audience"
             | "status-mine"
-            | "status-viewers" => {
+            | "status-viewers"
+            | "status-photo"
+            | "status-compose-photo" => {
                 app.page = Page::Status;
                 app.blocklist.ids = Some(Default::default());
                 let now = crate::util::now();
@@ -2868,6 +2870,34 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     && let Some(first) = app.statuses.first()
                 {
                     app.status_view = Some(crate::status::Viewing::new(&first.sender, &first.id));
+                }
+                // Our own update as a photo, open, drawn in the theme's colours.
+                let photo = (part == "status-photo")
+                    .then(|| stock::save_photo(&app.dirs.media_cache_dir(), stock::DUSK));
+                if let Some(photo) = photo
+                    && let Some(mine) = app.statuses.iter_mut().find(|item| item.own)
+                {
+                    let mut shown = media(
+                        "image/jpeg",
+                        stock::DUSK.bytes.len() as u64,
+                        Some(stock::DUSK.width),
+                        Some(stock::DUSK.height),
+                    );
+                    shown.path = Some(photo);
+                    mine.content = Content::Image {
+                        motion: None,
+                        caption: Some("Dusk on the way home".into()),
+                        media: shown,
+                    };
+                    mine.background = None;
+                    app.status_view = Some(crate::status::Viewing::new(&mine.sender, &mine.id));
+                }
+                // A photo being posted.
+                if part == "status-compose-photo" {
+                    let mut compose = crate::status::Compose::new();
+                    compose.draft.media =
+                        Some(stock::save_photo(&app.dirs.media_cache_dir(), stock::DUSK));
+                    app.status_compose = Some(compose);
                 }
                 // Our own update open, and who has seen it.
                 if (part == "status-mine" || part == "status-viewers")
@@ -10004,6 +10034,8 @@ mod tests {
             "status",
             "status-open",
             "status-mine",
+            "status-photo",
+            "status-compose-photo",
             "status-viewers",
             "status-compose",
             "status-compose-long",

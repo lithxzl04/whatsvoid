@@ -768,17 +768,19 @@ fn write(app: &App, ui: &mut egui::Ui, compose: &mut Compose, actions: &mut Vec<
     let locale = app.locale;
     let pane = ui.available_rect_before_wrap();
     let media = compose.draft.media.clone();
-    let fill = if media.is_some() {
-        BACKDROP
+    // A photo or video sits on the theme's colours; text on its own colour,
+    // in white, as it will be shown.
+    let (fill, ink) = if media.is_some() {
+        (app.palette.chat, app.palette.text)
     } else {
-        background(compose.draft.background)
+        (background(compose.draft.background), INK)
     };
     ui.painter().rect_filled(pane, 0.0, fill);
     let (top, _) = compose_header(
         ui,
         pane,
         &gettext(locale, "New status"),
-        INK,
+        ink,
         false,
         locale,
         actions,
@@ -799,7 +801,7 @@ fn write(app: &App, ui: &mut egui::Ui, compose: &mut Compose, actions: &mut Vec<
             let font = theme::regular(size);
             let height = ui
                 .fonts_mut(|fonts| {
-                    fonts.layout(compose.draft.text.clone(), font.clone(), INK, width)
+                    fonts.layout(compose.draft.text.clone(), font.clone(), ink, width)
                 })
                 .size()
                 .y;
@@ -818,7 +820,7 @@ fn write(app: &App, ui: &mut egui::Ui, compose: &mut Compose, actions: &mut Vec<
                         egui::TextEdit::multiline(&mut compose.draft.text)
                             .id(text_id)
                             .font(font)
-                            .text_color(INK)
+                            .text_color(ink)
                             .frame(egui::Frame::NONE)
                             .margin(Margin::ZERO)
                             .horizontal_align(egui::Align::Center)
@@ -826,7 +828,7 @@ fn write(app: &App, ui: &mut egui::Ui, compose: &mut Compose, actions: &mut Vec<
                             .desired_rows(1)
                             .hint_text(
                                 egui::RichText::new(gettext(locale, "Type a status"))
-                                    .color(INK.gamma_multiply(0.6)),
+                                    .color(ink.gamma_multiply(0.6)),
                             ),
                     )
                 })
@@ -847,16 +849,16 @@ fn write(app: &App, ui: &mut egui::Ui, compose: &mut Compose, actions: &mut Vec<
                 if video {
                     let spot =
                         Rect::from_center_size(area.center() - vec2(0.0, 16.0), Vec2::splat(56.0));
-                    theme::paint_icon(ui, Icon::Video, spot, 48.0, INK.gamma_multiply(0.8));
+                    theme::paint_icon(ui, Icon::Video, spot, 48.0, ink.gamma_multiply(0.8));
                     let name = path
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    let line = widgets::line(ui, &name, theme::regular(14.0), INK, area.width(), 1);
+                    let line = widgets::line(ui, &name, theme::regular(14.0), ink, area.width(), 1);
                     line.paint(
                         ui,
                         pos2(area.center().x - line.size().x / 2.0, spot.bottom() + 12.0),
-                        INK,
+                        ink,
                     );
                 } else {
                     let image = egui::Image::new(format!("file://{}", path.display()));
@@ -872,7 +874,7 @@ fn write(app: &App, ui: &mut egui::Ui, compose: &mut Compose, actions: &mut Vec<
                     } else {
                         ui.put(
                             Rect::from_center_size(area.center(), Vec2::splat(24.0)),
-                            egui::Spinner::new().color(INK),
+                            egui::Spinner::new().color(ink),
                         );
                     }
                 }
@@ -904,8 +906,8 @@ fn write(app: &App, ui: &mut egui::Ui, compose: &mut Compose, actions: &mut Vec<
             &mut row,
             Icon::Trash,
             18.0,
-            INK,
-            INK,
+            ink,
+            ink,
             &gettext(locale, "Remove photo or video"),
         )
         .clicked()
@@ -917,8 +919,8 @@ fn write(app: &App, ui: &mut egui::Ui, compose: &mut Compose, actions: &mut Vec<
             &mut row,
             Icon::Image,
             20.0,
-            INK,
-            INK,
+            ink,
+            ink,
             &gettext(locale, "Add a photo or video"),
         )
         .clicked()
@@ -939,7 +941,7 @@ fn write(app: &App, ui: &mut egui::Ui, compose: &mut Compose, actions: &mut Vec<
                 .circle_filled(spot.center(), 11.0, background(argb));
             if compose.draft.background == argb {
                 row.painter()
-                    .circle_stroke(spot.center(), 13.0, egui::Stroke::new(2.0, INK));
+                    .circle_stroke(spot.center(), 13.0, egui::Stroke::new(2.0, ink));
             }
             if response.clicked() {
                 compose.draft.background = argb;
@@ -961,7 +963,7 @@ fn write(app: &App, ui: &mut egui::Ui, compose: &mut Compose, actions: &mut Vec<
                 row,
                 format!("{count}/{}", crate::status::TEXT_LIMIT),
                 theme::regular(13.0),
-                INK.gamma_multiply(0.8),
+                ink.gamma_multiply(0.8),
             );
         }
     });
@@ -1244,12 +1246,39 @@ fn audience_row(app: &mut App, ui: &mut egui::Ui, id: &str, name: &str, picked: 
 
 /// What sits on an update: white, whatever its background.
 const INK: Color32 = Color32::WHITE;
-/// The viewer's backdrop behind pictures, videos and voice.
-const BACKDROP: Color32 = Color32::from_rgb(11, 20, 26);
 /// A text update's background when it names none: WhatsApp's own green.
 const TEXT_BACKGROUND: Color32 = Color32::from_rgb(0x24, 0x5c, 0x4b);
 
 /// A text update's background, opaque so the white text always reads.
+/// The colours the viewer draws around an update. A text update keeps its
+/// own colour with white on it, as the phone shows it; anything else follows
+/// the theme.
+#[derive(Clone, Copy)]
+struct Chrome {
+    backdrop: Color32,
+    ink: Color32,
+    /// Behind the buttons and notes that sit over the update.
+    shade: Color32,
+    shade_hover: Color32,
+}
+
+fn chrome(palette: &theme::Palette, item: &Item) -> Chrome {
+    match &item.content {
+        Content::Text { .. } => Chrome {
+            backdrop: item.background.map_or(TEXT_BACKGROUND, background),
+            ink: INK,
+            shade: Color32::from_black_alpha(90),
+            shade_hover: Color32::from_black_alpha(130),
+        },
+        _ => Chrome {
+            backdrop: palette.chat,
+            ink: palette.text,
+            shade: palette.surface,
+            shade_hover: palette.surface_hover,
+        },
+    }
+}
+
 fn background(argb: u32) -> Color32 {
     let [_, r, g, b] = argb.to_be_bytes();
     Color32::from_rgb(r, g, b)
@@ -1268,12 +1297,9 @@ fn viewer(
     let locale = app.locale;
     let pane = ui.available_rect_before_wrap();
     let room = super::caption_room(ui.ctx(), pane, 240.0);
-    let fill = match (&item.content, item.background) {
-        (Content::Text { .. }, Some(argb)) => background(argb),
-        (Content::Text { .. }, None) => TEXT_BACKGROUND,
-        _ => BACKDROP,
-    };
-    ui.painter().rect_filled(pane, 0.0, fill);
+    let colours = chrome(&app.palette, item);
+    let ink = colours.ink;
+    ui.painter().rect_filled(pane, 0.0, colours.backdrop);
     let name = app.display_name_or(&item.sender, item.name.as_deref());
     let stamp = crate::util::chat_stamp(locale, item.timestamp);
     let picture = app.avatar(&item.sender);
@@ -1307,7 +1333,7 @@ fn viewer(
         let x = left + index as f32 * (bar + gap);
         let track = Rect::from_min_size(pos2(x, top), vec2(bar, 3.0));
         ui.painter()
-            .rect_filled(track, 1.5, INK.gamma_multiply(0.35));
+            .rect_filled(track, 1.5, ink.gamma_multiply(0.35));
         let filled = match index.cmp(&place.position) {
             std::cmp::Ordering::Less => 1.0,
             std::cmp::Ordering::Equal => progress,
@@ -1315,7 +1341,7 @@ fn viewer(
         };
         if filled > 0.0 {
             let done = Rect::from_min_size(track.min, vec2(bar * filled, 3.0));
-            ui.painter().rect_filled(done, 1.5, INK);
+            ui.painter().rect_filled(done, 1.5, ink);
         }
     }
 
@@ -1334,23 +1360,23 @@ fn viewer(
     let buttons = (3 + usize::from(video_path.is_some())) as f32 * 36.0;
     let text_left = avatar.right() + 10.0;
     let text_width = (right - buttons - 8.0 - text_left).max(0.0);
-    widgets::line(ui, &name, theme::semibold(15.0), INK, text_width, 1).paint(
+    widgets::line(ui, &name, theme::semibold(15.0), ink, text_width, 1).paint(
         ui,
         pos2(text_left, row_top),
-        INK,
+        ink,
     );
     widgets::line(
         ui,
         &stamp,
         theme::regular(12.5),
-        INK.gamma_multiply(0.75),
+        ink.gamma_multiply(0.75),
         text_width,
         1,
     )
     .paint(
         ui,
         pos2(text_left, row_top + 20.0),
-        INK.gamma_multiply(0.75),
+        ink.gamma_multiply(0.75),
     );
     let mut actions = Vec::new();
     // The picture or video on screen downloads, and the next one with it so
@@ -1381,8 +1407,8 @@ fn viewer(
         &mut controls,
         Icon::X,
         18.0,
-        INK,
-        INK,
+        ink,
+        ink,
         &gettext(locale, "Close"),
     )
     .clicked()
@@ -1394,8 +1420,8 @@ fn viewer(
             &mut controls,
             Icon::Trash,
             18.0,
-            INK,
-            INK,
+            ink,
+            ink,
             &gettext(locale, "Delete"),
         )
         .clicked()
@@ -1407,7 +1433,7 @@ fn viewer(
     } else {
         let muted = app.status_mutes.contains(&item.sender);
         let (icon, tooltip) = mute_label(locale, muted);
-        if theme::icon_button(&mut controls, icon, 18.0, INK, INK, &tooltip).clicked() {
+        if theme::icon_button(&mut controls, icon, 18.0, ink, ink, &tooltip).clicked() {
             actions.push(Action::MuteStatus {
                 sender: item.sender.clone(),
                 muted: !muted,
@@ -1419,7 +1445,7 @@ fn viewer(
     } else {
         (Icon::Pause, gettext(locale, "Pause"))
     };
-    if theme::icon_button(&mut controls, icon, 18.0, INK, INK, &tooltip).clicked() {
+    if theme::icon_button(&mut controls, icon, 18.0, ink, ink, &tooltip).clicked() {
         paused = !paused;
     }
     if video_path.is_some() {
@@ -1428,7 +1454,7 @@ fn viewer(
         } else {
             (Icon::Volume2, gettext(locale, "Mute"))
         };
-        if theme::icon_button(&mut controls, icon, 18.0, INK, INK, &tooltip).clicked() {
+        if theme::icon_button(&mut controls, icon, 18.0, ink, ink, &tooltip).clicked() {
             actions.push(Action::ToggleVideoSound);
         }
     }
@@ -1461,12 +1487,15 @@ fn viewer(
             egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), spoken.as_str())
         });
         theme::reveal_focus(&response);
-        let shade = if response.hovered() { 130 } else { 90 };
-        ui.painter()
-            .rect_filled(spot, 16.0, Color32::from_black_alpha(shade));
+        let shade = if response.hovered() {
+            colours.shade_hover
+        } else {
+            colours.shade
+        };
+        ui.painter().rect_filled(spot, 16.0, shade);
         let label = ui
             .painter()
-            .layout_no_wrap(count.to_string(), theme::semibold(14.0), INK);
+            .layout_no_wrap(count.to_string(), theme::semibold(14.0), ink);
         let width = 18.0 + 6.0 + label.size().x;
         let start = spot.center().x - width / 2.0;
         theme::paint_icon(
@@ -1474,12 +1503,12 @@ fn viewer(
             Icon::Eye,
             Rect::from_center_size(pos2(start + 9.0, spot.center().y), Vec2::splat(18.0)),
             18.0,
-            INK,
+            ink,
         );
         ui.painter().galley(
             pos2(start + 24.0, spot.center().y - label.size().y / 2.0),
             label,
-            INK,
+            ink,
         );
         if response.clicked() {
             actions.push(Action::ShowDialog(Dialog::StatusViewers(item.id.clone())));
@@ -1507,7 +1536,7 @@ fn viewer(
     let frame = playback
         .as_ref()
         .and_then(|playback| playback.frame.as_ref());
-    paint_content(ui, content, item, frame, locale);
+    paint_content(ui, content, item, frame, locale, colours);
     for (key, icon, x) in [
         (&place.previous, Icon::ChevronLeft, content.left() + 28.0),
         (&place.next, Icon::ChevronRight, content.right() - 28.0),
@@ -1515,8 +1544,8 @@ fn viewer(
         if key.is_some() {
             let spot = Rect::from_center_size(pos2(x, content.center().y), Vec2::splat(36.0));
             ui.painter()
-                .circle_filled(spot.center(), 18.0, Color32::from_black_alpha(90));
-            theme::paint_icon(ui, icon, spot, 20.0, INK);
+                .circle_filled(spot.center(), 18.0, colours.shade);
+            theme::paint_icon(ui, icon, spot, 20.0, ink);
         }
     }
 
@@ -1640,15 +1669,17 @@ fn paint_content(
     item: &Item,
     frame: Option<&egui::TextureHandle>,
     locale: crate::i18n::Locale,
+    colours: Chrome,
 ) {
     let painter = ui.painter_at(rect);
+    let ink = colours.ink;
     let (caption, media) = match &item.content {
         Content::Text { text, .. } => {
             let width = (rect.width() * 0.8).min(560.0);
             let size = text_size(ui, text, width, rect.height() - 48.0);
-            let galley = painter.layout(text.clone(), theme::regular(size), INK, width);
+            let galley = painter.layout(text.clone(), theme::regular(size), ink, width);
             let at = rect.center() - galley.size() / 2.0;
-            painter.galley(at, galley, INK);
+            painter.galley(at, galley, ink);
             return;
         }
         Content::Image { caption, media, .. } | Content::Video { caption, media, .. } => {
@@ -1661,14 +1692,14 @@ fn paint_content(
                 Icon::Mic,
                 Rect::from_center_size(center - vec2(0.0, 16.0), Vec2::splat(48.0)),
                 48.0,
-                INK,
+                ink,
             );
             painter.text(
                 center + vec2(0.0, 30.0),
                 Align2::CENTER_CENTER,
                 gettext(locale, "Voice update"),
                 theme::regular(15.0),
-                INK,
+                ink,
             );
             return;
         }
@@ -1717,15 +1748,15 @@ fn paint_content(
     match media.map(|media| (&media.path, &media.state)) {
         Some((None, MediaState::Failed(_))) => {
             let note = gettext(locale, "Could not download. Open it again to retry.");
-            let galley = painter.layout_no_wrap(note.into_owned(), theme::regular(13.0), INK);
+            let galley = painter.layout_no_wrap(note.into_owned(), theme::regular(13.0), ink);
             let back = Rect::from_center_size(mark, galley.size() + vec2(20.0, 10.0));
-            painter.rect_filled(back, 12.0, Color32::from_black_alpha(140));
-            painter.galley(back.center() - galley.size() / 2.0, galley, INK);
+            painter.rect_filled(back, 12.0, colours.shade);
+            painter.galley(back.center() - galley.size() / 2.0, galley, ink);
         }
         Some((None, _)) => {
             let spot = Rect::from_center_size(mark, Vec2::splat(32.0));
-            painter.circle_filled(spot.center(), 16.0, Color32::from_black_alpha(140));
-            ui.put(spot.shrink(6.0), egui::Spinner::new().color(INK));
+            painter.circle_filled(spot.center(), 16.0, colours.shade);
+            ui.put(spot.shrink(6.0), egui::Spinner::new().color(ink));
         }
         _ => {}
     }
@@ -1740,19 +1771,19 @@ fn paint_content(
             icon,
             Rect::from_center_size(space.center(), Vec2::splat(48.0)),
             48.0,
-            INK.gamma_multiply(0.6),
+            ink.gamma_multiply(0.6),
         );
     }
     if let Some(caption) = caption {
         let galley = painter.layout(
             caption.to_owned(),
             theme::regular(15.0),
-            INK,
+            ink,
             (rect.width() - 48.0).max(0.0),
         );
         let strip = Rect::from_min_max(pos2(rect.left(), rect.bottom() - band), rect.max);
-        painter.rect_filled(strip, 0.0, Color32::from_black_alpha(110));
-        painter.galley(strip.center() - galley.size() / 2.0, galley, INK);
+        painter.rect_filled(strip, 0.0, colours.shade);
+        painter.galley(strip.center() - galley.size() / 2.0, galley, ink);
     }
 }
 
