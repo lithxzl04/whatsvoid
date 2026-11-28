@@ -50,9 +50,25 @@ pub(crate) fn preview(width: usize, height: usize, rgba: &[u8]) -> Option<egui::
 
 /// A picture's size, read without keeping its pixels.
 pub fn inspect(bytes: &[u8]) -> Result<(u32, u32), String> {
-    let picture = image::load_from_memory(bytes)
-        .map_err(|error| format!("This picture could not be read: {error}"))?;
+    let picture = upright(bytes)?;
     Ok((picture.width(), picture.height()))
+}
+
+/// The picture as the editor shows it: egui's loader turns a photo by its
+/// EXIF orientation, so the crop, marks and samples are measured upright,
+/// and the file written loses the tag, so its pixels must be upright too.
+fn upright(bytes: &[u8]) -> Result<image::DynamicImage, String> {
+    use image::ImageDecoder as _;
+    let unreadable = |error: image::ImageError| format!("This picture could not be read: {error}");
+    let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|error| format!("This picture could not be read: {error}"))?
+        .into_decoder()
+        .map_err(unreadable)?;
+    let orientation = decoder.orientation().map_err(unreadable)?;
+    let mut picture = image::DynamicImage::from_decoder(decoder).map_err(unreadable)?;
+    picture.apply_orientation(orientation);
+    Ok(picture)
 }
 
 /// The colours a pixelated region of this picture is painted in, read
@@ -61,9 +77,7 @@ pub fn sample(source: &PictureSource, width: u32, height: u32) -> Result<Picture
     let picture = match source {
         PictureSource::File(path) => {
             let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
-            image::load_from_memory(&bytes)
-                .map_err(|error| format!("This picture could not be read: {error}"))?
-                .to_rgba8()
+            upright(&bytes)?.to_rgba8()
         }
         PictureSource::Pasted(rgba) => {
             image::RgbaImage::from_raw(width.max(1), height.max(1), rgba.to_vec())
@@ -83,10 +97,7 @@ fn blocks(picture: &image::RgbaImage) -> PictureBlocks {
 /// clockwise, then cropped. The marks are in the source's own pixels; the
 /// crop is measured in the turned picture, which is what the editor showed.
 pub fn edit(bytes: &[u8], crop: PictureCrop, turns: u8, marks: &[Mark]) -> Result<Edited, String> {
-    let picture = image::load_from_memory(bytes)
-        .map_err(|error| format!("This picture could not be read: {error}"))?
-        .to_rgba8();
-    turned_and_cropped(marked(picture, marks)?, crop, turns)
+    turned_and_cropped(marked(upright(bytes)?.to_rgba8(), marks)?, crop, turns)
 }
 
 /// The same for a pasted picture, which has no file to read back.
@@ -498,6 +509,44 @@ mod tests {
         )
         .expect("edits");
         assert_eq!(decoded(&bytes).dimensions(), (200, 120));
+    }
+
+    /// A phone photo stored sideways with an EXIF "turn clockwise" tag is
+    /// measured and written upright, as egui's loader shows it in the editor;
+    /// the written file has no tag, so sideways pixels would go out sideways.
+    #[test]
+    fn a_photo_is_edited_the_way_its_orientation_tag_shows_it() {
+        use image::ImageEncoder as _;
+        // Stored 40 wide and 20 tall: red on the left half, blue on the right.
+        let stored = image::RgbImage::from_fn(40, 20, |x, _| {
+            if x < 20 {
+                image::Rgb([255, 0, 0])
+            } else {
+                image::Rgb([0, 0, 255])
+            }
+        });
+        // A little-endian TIFF header with one entry: Orientation (0x0112) = 6.
+        let exif = [
+            b'I', b'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0,
+            0,
+        ];
+        let mut jpeg = Vec::new();
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95);
+        encoder.set_exif_metadata(exif.to_vec()).unwrap();
+        encoder
+            .write_image(&stored, 40, 20, image::ExtendedColorType::Rgb8)
+            .unwrap();
+
+        assert_eq!(inspect(&jpeg).unwrap(), (20, 40), "measured upright");
+        let picture = decoded(&edit(&jpeg, PictureCrop::full(20, 40), 0, &[]).unwrap());
+        assert_eq!(picture.dimensions(), (20, 40));
+        // Turned clockwise, the left half becomes the top.
+        let (top, bottom) = (picture.get_pixel(10, 5), picture.get_pixel(10, 35));
+        assert!(top[0] > 200 && top[2] < 60, "red on top, got {top:?}");
+        assert!(
+            bottom[2] > 200 && bottom[0] < 60,
+            "blue below, got {bottom:?}"
+        );
     }
 
     #[test]
