@@ -9147,7 +9147,9 @@ impl Worker {
             Command::SeeStatus { sender, id } => self.see_status(sender, id),
             Command::LoadStatusAudience => self.load_status_audience(),
             Command::PickStatusMedia => self.pick_status_media(),
-            Command::PublishStatus { draft, audience } => self.publish_status(draft, audience),
+            Command::PublishStatus { draft, audience } => {
+                self.publish_status(draft, audience).await
+            }
             Command::StatusPublished(result) => self.status_published(result),
             Command::DeleteStatus { id } => self.delete_status(id),
             Command::StatusDeleted { id, result } => self.status_deleted(id, result),

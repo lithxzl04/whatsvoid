@@ -415,7 +415,7 @@ impl Worker {
     /// Posts a Status update to the saved contacts `audience` picks. Nothing
     /// goes out while the blocklist is unknown, since a blocked contact
     /// would be among them, nor to an empty audience.
-    pub(super) fn publish_status(&mut self, draft: Draft, audience: Audience) {
+    pub(super) async fn publish_status(&mut self, draft: Draft, audience: Audience) {
         let fail = |worker: &Self, text: &str| {
             worker.emit(Event::StatusPublished(Err(text.to_owned())));
         };
@@ -434,6 +434,7 @@ impl Worker {
         if draft.media.is_none() && draft.text.trim().is_empty() {
             return fail(self, "Write something, or add a photo or video");
         }
+        let audience = self.resolve_privacy_ids(audience).await;
         let recipients = self.status_recipients(&audience);
         if recipients.is_empty() {
             return fail(self, "Choose at least one saved contact");
@@ -458,9 +459,42 @@ impl Worker {
         });
     }
 
+    /// Blocked people and exceptions still named by privacy id, matched to
+    /// phone numbers through the library's mappings too: a privacy id never
+    /// equals the number its contact is saved under. A blocked one that
+    /// matches moves to its number in the blocklist itself (`learn_lid`).
+    async fn resolve_privacy_ids(&mut self, mut audience: Audience) -> Audience {
+        let blocked: Vec<Jid> = self
+            .blocklist
+            .ids
+            .iter()
+            .flatten()
+            .filter(|id| id.ends_with("@lid"))
+            .filter_map(|id| Self::jid_of(id))
+            .collect();
+        for jid in blocked {
+            self.canonical_sync_chat(&jid).await;
+        }
+        if audience.mode != AudienceMode::Except {
+            return audience;
+        }
+        let mut selected = std::collections::BTreeSet::new();
+        for id in std::mem::take(&mut audience.selected) {
+            selected.insert(match Self::jid_of(&id) {
+                Some(jid) => self.canonical_sync_chat(&jid).await,
+                None => id,
+            });
+        }
+        audience.selected = selected;
+        audience
+    }
+
     /// The people `audience` reaches among the saved contacts, by the ids
     /// they are filed under. With exceptions, a contact known only by
-    /// privacy id is left out: it could be one of the people excepted.
+    /// privacy id is left out: it could be one of the people excepted. So is
+    /// a contact saved under a number whose privacy id is unknown, while an
+    /// exception or a blocked person is still known only by privacy id: it
+    /// could be that person.
     fn status_recipients(&self, audience: &Audience) -> Vec<Jid> {
         let canonical = |id: &str| Self::jid_of(id).map(|jid| self.canonical(&jid));
         let audience = Audience {
@@ -471,6 +505,22 @@ impl Worker {
                 .filter_map(|id| canonical(id))
                 .collect(),
         };
+        let unmatched = (audience.mode == AudienceMode::Except
+            && audience.selected.iter().any(|id| id.ends_with("@lid")))
+            || self
+                .blocklist
+                .ids
+                .iter()
+                .flatten()
+                .any(|id| id.ends_with("@lid"));
+        let mapped: HashSet<String> = if unmatched {
+            self.lid_to_pn
+                .values()
+                .map(|pn| format!("{pn}@s.whatsapp.net"))
+                .collect()
+        } else {
+            HashSet::new()
+        };
         let me = self.me_pn.as_deref().or(self.me_lid.as_deref());
         let saved: std::collections::BTreeSet<String> =
             crate::status::saved_contacts(self.contacts.values(), me, |id| {
@@ -480,6 +530,7 @@ impl Worker {
             .filter_map(|contact| canonical(&contact.id))
             .filter(|id| !self.is_me(id) && !self.blocklist.contains(id))
             .filter(|id| audience.mode != AudienceMode::Except || !id.ends_with("@lid"))
+            .filter(|id| !unmatched || mapped.contains(id))
             .collect();
         audience
             .recipients(saved.iter().map(String::as_str))
@@ -1051,8 +1102,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_post_goes_to_saved_contacts_and_never_before_the_blocklist_is_known() {
+    #[tokio::test]
+    async fn a_post_goes_to_saved_contacts_and_never_before_the_blocklist_is_known() {
         let (mut worker, events, _commands, _runtime) = worker();
         const BLOCKED: &str = "15550004444@s.whatsapp.net";
         const HIDDEN: &str = "777@lid";
@@ -1074,7 +1125,7 @@ mod tests {
 
         // Until the blocklist is read, a blocked contact could be among them.
         worker.blocklist = Default::default();
-        worker.publish_status(draft.clone(), everyone.clone());
+        worker.publish_status(draft.clone(), everyone.clone()).await;
         assert!(matches!(&published(&events)[..], [Err(error)] if error.contains("loading")));
         assert!(!worker.status_posting);
 
@@ -1097,22 +1148,116 @@ mod tests {
         let mut only = Audience::new(AudienceMode::Only);
         only.selected = [OTHER.to_owned(), ME.to_owned(), BLOCKED.to_owned()].into();
         assert!(ids(&only, &worker).is_empty());
-        worker.publish_status(draft.clone(), only);
+        worker.publish_status(draft.clone(), only).await;
         assert!(matches!(&published(&events)[..], [Err(error)] if error.contains("saved contact")));
 
         // Nothing to write, or too much.
         let mut empty = draft.clone();
         empty.text = "  ".into();
-        worker.publish_status(empty, everyone.clone());
+        worker.publish_status(empty, everyone.clone()).await;
         let mut long = draft.clone();
         long.text = "x".repeat(crate::status::TEXT_LIMIT + 1);
-        worker.publish_status(long, everyone.clone());
+        worker.publish_status(long, everyone.clone()).await;
         assert_eq!(published(&events).len(), 2);
 
         // Not connected: refused before anything goes out.
-        worker.publish_status(draft, everyone);
+        worker.publish_status(draft, everyone).await;
         assert!(matches!(&published(&events)[..], [Err(error)] if error.contains("Connect")));
         assert!(!worker.status_posting);
+    }
+
+    const SAVED: &str = "15550005555@s.whatsapp.net";
+
+    /// A worker whose library, and only its library, knows SAVED's privacy id
+    /// is 999, with PEER and SAVED saved and nobody blocked. The directory
+    /// holds the library's store.
+    async fn privacy_id_worker() -> (Worker, tempfile::TempDir) {
+        let directory = tempfile::tempdir().unwrap();
+        let store = whatsapp_rust::store::SqliteStore::open(
+            &directory.path().join("fixture.db").to_string_lossy(),
+        )
+        .await
+        .unwrap();
+        // Build only: never run or spawn this bot, so the fixture stays offline.
+        let bot = Bot::builder().with_backend(store).build().await.unwrap();
+        let client = bot.client();
+        client
+            .add_lid_pn_mapping(
+                "999",
+                "15550005555",
+                whatsapp_rust::wacore::types::lid_pn::LearningSource::Usync,
+            )
+            .await
+            .unwrap();
+        let (mut worker, _events, _commands, _runtime) = worker();
+        worker.client = Some(client);
+        worker.blocklist.ids = Some(Default::default());
+        for id in [PEER, SAVED] {
+            worker
+                .contacts
+                .insert(id.into(), contact(id, Some("Saved")));
+        }
+        (worker, directory)
+    }
+
+    fn recipients(worker: &Worker, audience: &Audience) -> Vec<String> {
+        worker
+            .status_recipients(audience)
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    /// The phone lists exceptions by privacy id, and contacts are saved under
+    /// numbers. One the library can match leaves out that contact alone; one
+    /// nobody can match leaves out every contact whose privacy id is unknown,
+    /// since that person could be any of them.
+    #[tokio::test]
+    async fn an_exception_named_by_privacy_id_never_reaches_its_contact() {
+        let (mut worker, _directory) = privacy_id_worker().await;
+        let excepting = |id: &str| {
+            let mut except = Audience::new(AudienceMode::Except);
+            except.selected.insert(id.into());
+            except
+        };
+
+        // Known only to the library: matched to the number, then left out.
+        let except = worker.resolve_privacy_ids(excepting("999@lid")).await;
+        assert_eq!(except.selected, [SAVED.to_owned()].into());
+        assert_eq!(recipients(&worker, &except), [PEER]);
+
+        // Matched by nobody: SAVED is known to be 999, so not them, but PEER's
+        // privacy id is unknown and PEER could be them.
+        let except = worker.resolve_privacy_ids(excepting("888@lid")).await;
+        assert_eq!(except.selected, ["888@lid".to_owned()].into());
+        assert_eq!(recipients(&worker, &except), [SAVED]);
+        // Once PEER's privacy id is known to be another, PEER is not them.
+        worker.learn_lid("222", PEER.trim_end_matches("@s.whatsapp.net"));
+        assert_eq!(recipients(&worker, &except), [SAVED, PEER]);
+    }
+
+    /// The same for someone blocked by privacy id, whatever the audience.
+    #[tokio::test]
+    async fn a_contact_blocked_by_privacy_id_never_gets_a_post() {
+        let (mut worker, _directory) = privacy_id_worker().await;
+        let everyone = Audience::new(AudienceMode::Contacts);
+        let mut only = Audience::new(AudienceMode::Only);
+        only.selected = [PEER.to_owned(), SAVED.to_owned()].into();
+
+        // Known only to the library: the blocklist moves to the number.
+        worker.blocklist.ids = Some(["999@lid".to_owned()].into());
+        let everyone = worker.resolve_privacy_ids(everyone).await;
+        assert!(worker.blocklist.contains(SAVED));
+        assert_eq!(recipients(&worker, &everyone), [PEER]);
+        assert_eq!(recipients(&worker, &only), [PEER]);
+
+        // Matched by nobody: PEER, whose privacy id is unknown, could be them.
+        worker.blocklist.ids = Some(["888@lid".to_owned()].into());
+        let everyone = worker.resolve_privacy_ids(everyone).await;
+        assert_eq!(recipients(&worker, &everyone), [SAVED]);
+        assert_eq!(recipients(&worker, &only), [SAVED]);
+        worker.learn_lid("222", PEER.trim_end_matches("@s.whatsapp.net"));
+        assert_eq!(recipients(&worker, &everyone), [SAVED, PEER]);
     }
 
     #[test]
