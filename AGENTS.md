@@ -575,10 +575,13 @@ protocol. These notes are for coding agents and new contributors.
   both ways through `FavoriteStickerUpdate` and `schemas::FAVORITE_STICKER`;
   `backend/worker/stickers.rs` and `archive/stickers.rs` retain pending local
   changes and recover favourites synced before support was added.
-- `src/paths.rs` moves a setup left by the app's earlier name
-  (`whatsvoid`, then `fastwhatsapp`) over once, so the linked device survives
-  the rename. Migration runs after the single-instance guard and outside demos;
-  keep the guard's `whatsvoid:` wire identity compatible with running old copies.
+- WhatsVoid adopts no data from ZapFast or its earlier names: it keeps its own
+  folders (`ProjectDirs` name `whatsvoid`), keyring service
+  (`rocks.whatsvoid.WhatsVoid`), single-instance identity (`whatsvoid:`) and
+  legacy port, so the two apps install side by side and neither takes over the
+  other's linked device. The only move `src/paths.rs` makes is the
+  single-account layout into `accounts/1/` described above; its
+  earlier-name adoption code survives only in tests.
 - The app outlives the window, as in Spotifast: `main` hands the app to
   `fastframe_shell::Shell`, which runs `eframe::run_native` in a loop through
   App's `Resident` impl; closing the window with "keep running"
@@ -613,8 +616,8 @@ protocol. These notes are for coding agents and new contributors.
   `whatsvoid:show` and `whatsvoid:ok` for older copies), and a second launch
   asks the first to surface over a private socket (a token-checked loopback
   port on Windows); the handler queues `ControlCommand`s and declines unknown
-  verbs. The fixed port 47119 that 0.15-era copies look for stays in WhatsVoid,
-  answered once the slot is claimed. `src/notify.rs` sends desktop notifications
+  verbs. WhatsVoid's fixed legacy port is 47120, not ZapFast's 47119, so a
+  running ZapFast never answers it; it is answered once the slot is claimed. `src/notify.rs` sends desktop notifications
   for `Event::Incoming` (live messages from others, not history) when the
   reader is away from that chat; a click carries the chat and the message
   id, so the reader lands on the announced message. macOS has no title bar:

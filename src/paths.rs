@@ -50,7 +50,7 @@ impl AppDirs {
     }
 
     /// Only the tests adopt an older layout; WhatsVoid itself never reads
-    /// WhatsVoid's or WhatsVoid's directories.
+    /// ZapFast's or FastsApp's directories.
     #[cfg(test)]
     fn adopt(&self, old: &Self) -> std::io::Result<()> {
         for (from, to) in [

@@ -13,7 +13,7 @@ use fastframe_update::{MacConfig, ReqwestTransport, UpdateConfig};
 
 /// WhatsVoid's releases.
 pub const CONFIG: UpdateConfig = UpdateConfig {
-    // WhatsVoid has no earlier names: it installs beside WhatsVoid, never in
+    // WhatsVoid has no earlier names: it installs beside ZapFast, never in
     // place of it, so no release of this app ever answered to another one.
     legacy_names: &[],
     macos: MacConfig {
