@@ -249,10 +249,35 @@ fn turned(turns: u8, width: u32, height: u32) -> tiny_skia::Transform {
     }
 }
 
+/// Carries a text's own block, top-left corner at the origin, into the
+/// source's pixels: turned back by the quarters it was placed upright in,
+/// as `model::unturned_offset` turns, then moved to its corner.
+fn text_place([x, y]: crate::model::Point, quarter: u8) -> tiny_skia::Transform {
+    let (sx, ky, kx, sy) = match quarter % 4 {
+        1 => (0.0, -1.0, 1.0, 0.0),
+        2 => (-1.0, 0.0, 0.0, -1.0),
+        3 => (0.0, 1.0, -1.0, 0.0),
+        _ => (1.0, 0.0, 0.0, 1.0),
+    };
+    tiny_skia::Transform::from_row(sx, ky, kx, sy, x, y)
+}
+
 /// Draws one inked mark on `layer` through `transform`, answering whether
 /// it drew anything.
 fn stroke(layer: &mut tiny_skia::Pixmap, mark: &Mark, transform: tiny_skia::Transform) -> bool {
     use tiny_skia::{LineCap, LineJoin, PathBuilder};
+    if let Mark::Text {
+        at,
+        text,
+        ink,
+        size,
+        backed,
+        quarter,
+    } = mark
+    {
+        let place = text_place(*at, *quarter).post_concat(transform);
+        return super::picture_text::draw(layer, text, *size, ink.rgb(), *backed, place);
+    }
     let Some([r, g, b, a]) = mark.rgba() else {
         return false;
     };
@@ -305,7 +330,8 @@ fn stroke(layer: &mut tiny_skia::Pixmap, mark: &Mark, transform: tiny_skia::Tran
             path.close();
             (path, *width, LineCap::Butt, LineJoin::Miter)
         }
-        Mark::Pixelate { .. } => return false,
+        // Text was drawn above, and pixelating is painted by the caller.
+        Mark::Pixelate { .. } | Mark::Text { .. } => return false,
     };
     let Some(path) = path.finish() else {
         return false;
@@ -509,6 +535,61 @@ mod tests {
         )
         .expect("edits");
         assert_eq!(decoded(&bytes).dimensions(), (200, 120));
+    }
+
+    /// A text placed before a turn turns with the picture, as the other marks
+    /// do, and a crop around it keeps it. (A text that vanished after a turn
+    /// was a bug in another attempt at this tool.)
+    #[test]
+    fn a_text_turns_with_the_picture_and_survives_a_crop() {
+        use image::ImageEncoder;
+        let (width, height) = (200, 100);
+        let white = image::RgbaImage::from_pixel(width, height, image::Rgba([255; 4]));
+        let mut bytes = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut bytes)
+            .write_image(&white, width, height, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        let text = Mark::Text {
+            at: [10.0, 10.0],
+            text: "WW".into(),
+            ink: crate::model::Ink::Black,
+            size: 40.0,
+            backed: false,
+            quarter: 0,
+        };
+        let dark = |picture: &image::RgbaImage, area: [u32; 4]| {
+            let [left, top, right, bottom] = area;
+            (top..bottom)
+                .flat_map(|y| (left..right).map(move |x| (x, y)))
+                .filter(|&(x, y)| picture.get_pixel(x, y)[0] < 100)
+                .count()
+        };
+        // Turned clockwise, the picture's top-left corner is its top-right.
+        let turned = decoded(
+            &edit(
+                &bytes,
+                PictureCrop::full(height, width),
+                1,
+                std::slice::from_ref(&text),
+            )
+            .unwrap(),
+        );
+        assert_eq!(turned.dimensions(), (100, 200));
+        assert!(dark(&turned, [50, 0, 100, 100]) > 100, "letters top right");
+        // The letters sit between rows 22 and 61 of the source, so turned
+        // they stay right of column 39.
+        assert_eq!(dark(&turned, [0, 0, 30, 200]), 0, "nothing on the left");
+        let cropped = PictureCrop {
+            x: 30,
+            y: 0,
+            width: 70,
+            height: 120,
+        };
+        let kept = decoded(&edit(&bytes, cropped, 1, &[text]).unwrap());
+        assert!(
+            dark(&kept, [0, 0, 70, 120]) > 100,
+            "the crop keeps the letters"
+        );
     }
 
     /// A phone photo stored sideways with an EXIF "turn clockwise" tag is
@@ -867,6 +948,15 @@ mod tests {
         let marks = [
             zigzag,
             red_line([150.0, 10.0], [150.0, 150.0]),
+            // Letters and a background, placed upright in the turned view.
+            Mark::Text {
+                at: [100.0, 155.0],
+                text: "Hi".into(),
+                ink: Ink::Blue,
+                size: 20.0,
+                backed: true,
+                quarter: 1,
+            },
             Mark::Pixelate {
                 from: [160.0, 130.0],
                 to: [190.0, 150.0],

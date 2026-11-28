@@ -323,7 +323,7 @@ close button cancels the send, and nothing reaches the chat.
 Select a picture in the review area and click **Edit picture** to draw on it,
 crop it or turn it before sending. The picture opens over the window with the
 tools along the top: **Crop**, **Pen**, **Highlighter**, **Arrow**,
-**Rectangle** and **Pixelate**. The first time the editor opens, the pen is
+**Rectangle**, **Pixelate** and **Text**. The first time the editor opens, the pen is
 picked, so a drag across the picture draws a line. The pen, highlighter, arrow
 and rectangle draw in one of seven colours and three thicknesses, picked under
 the picture. Until WhatsVoid quits, the editor opens with the tool, colour and
@@ -333,6 +333,17 @@ blocks show in the colours the sent picture will have; a large picture shows
 them in a plain colour for a moment while WhatsVoid reads it. **Undo**
 and **Redo** step through the marks, also with Ctrl+Z and Ctrl+Shift+Z or
 Ctrl+Y (Command on macOS).
+
+With **Text** picked, click the picture and type. Enter keeps the text and
+Shift+Enter starts a new line; Escape drops what you typed. Click a text to
+type into it again, or drag it to move it; a text you empty goes away. The
+text takes the colour picked under the picture, one of three sizes, and
+**Text background** puts a box in that colour behind it, with white or black
+letters. Each text added, typed over or moved is one step for **Undo**. Text
+is drawn in Inter, so letters Inter does not have, such as emoji, are left
+out, and right-to-left and other scripts that need shaping do not come out
+right yet. Turning the picture turns its text with it; typing into a turned
+text sets it upright again.
 
 With **Crop** picked, the region to keep is marked, and you can drag it by its
 edges and corners or move it whole. **Turn left** and **Turn right** turn the

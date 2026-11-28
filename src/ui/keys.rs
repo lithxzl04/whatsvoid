@@ -894,6 +894,38 @@ fn drop_shortcut_text(ctx: &egui::Context) {
 /// the crop, also in the cropper's first frame, before egui knows it covers
 /// that control.
 fn editor_keys(app: &mut App, ctx: &egui::Context) {
+    if let Some(edit) = app
+        .picture_edit
+        .as_mut()
+        .filter(|edit| edit.typing.is_some())
+    {
+        // While a text is typed, Enter keeps it and Escape drops it; Shift+
+        // Enter, the undo keys and the rest go to the field. A pattern
+        // without Shift matches with Shift held too, so Enter is read off
+        // the events.
+        let (enter, escape) = ctx.input_mut(|input| {
+            let plain_enter = |event: &egui::Event| {
+                matches!(
+                    event,
+                    egui::Event::Key {
+                        key: Key::Enter,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } if !modifiers.shift
+                )
+            };
+            let enter = input.events.iter().any(plain_enter);
+            input.events.retain(|event| !plain_enter(event));
+            (enter, input.consume_key(Modifiers::NONE, Key::Escape))
+        });
+        if enter {
+            edit.finish_text();
+        } else if escape {
+            edit.cancel_text();
+        }
+        return;
+    }
     let focused = ctx.memory(|memory| memory.focused()).and_then(|focused| {
         ctx.viewport(|viewport| {
             viewport
@@ -1834,6 +1866,76 @@ mod tests {
             "the button above the cropper takes Enter"
         );
         assert_eq!(enter(&mut app, under), [Action::ApplyPictureEdit]);
+    }
+
+    /// While a text is typed, Enter keeps the text, not the edit; Shift+Enter
+    /// and Ctrl+Z are left to the field; Escape drops the text, not the edit.
+    #[test]
+    fn the_editors_keys_finish_or_drop_the_text_being_typed() {
+        use crate::model::{Brush, Mark, PictureTool, Typing};
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::headless(
+            crate::paths::AppDirs::under(root.path()),
+            crate::settings::Settings::default(),
+        )
+        .0;
+        let writer = Brush {
+            tool: PictureTool::Text,
+            ..Brush::default()
+        };
+        let start = |app: &mut App| {
+            let edit = app.picture_edit.get_or_insert_with(|| {
+                crate::model::PictureEdit::new(
+                    0,
+                    crate::model::PictureSource::File("photo.png".into()),
+                    400,
+                    300,
+                )
+            });
+            edit.click_text(writer, [50.0, 50.0]);
+            if let Some(Typing {
+                mark: Mark::Text { text, .. },
+                ..
+            }) = &mut edit.typing
+            {
+                *text = "Hi".into();
+            }
+        };
+        let ctx = egui::Context::default();
+        let press = |app: &mut App, key: Key, modifiers: Modifiers| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                    }],
+                    ..Default::default()
+                },
+                |ui| handle(app, ui.ctx()),
+            );
+            output.textures_delta.clear();
+        };
+        let typing = |app: &App| app.picture_edit.as_ref().unwrap().typing.is_some();
+        let marks = |app: &App| app.picture_edit.as_ref().unwrap().marks.len();
+
+        start(&mut app);
+        press(&mut app, Key::Enter, Modifiers::SHIFT);
+        press(&mut app, Key::Z, Modifiers::COMMAND);
+        assert!(typing(&app), "Shift+Enter and Ctrl+Z stay in the field");
+        assert_eq!(marks(&app), 0);
+        press(&mut app, Key::Enter, Modifiers::NONE);
+        assert!(!typing(&app));
+        assert_eq!(marks(&app), 1, "Enter keeps the text");
+        assert!(app.actions.is_empty(), "and not the whole edit");
+
+        start(&mut app);
+        press(&mut app, Key::Escape, Modifiers::NONE);
+        assert!(!typing(&app));
+        assert_eq!(marks(&app), 1, "Escape drops only the typing");
+        assert!(app.actions.is_empty(), "and leaves the editor open");
     }
 
     /// Ctrl+Z takes the latest mark back, and Ctrl+Shift+Z and Ctrl+Y put

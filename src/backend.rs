@@ -16,6 +16,7 @@ use crate::model::{
 use crate::paths::AccountDirs;
 
 pub(crate) mod picture_edit;
+pub(crate) mod picture_text;
 
 // Re-exported so the picker can detect pasted Signal pack links.
 mod read_sync;

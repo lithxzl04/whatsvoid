@@ -4123,7 +4123,58 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     tool: crate::model::PictureTool::Highlighter,
                     ink: crate::model::Ink::Yellow,
                     thickness: crate::model::Thickness::Thick,
+                    backed: false,
                 };
+            }
+            // The editor on the same picture with a text on a background and
+            // a plain one, and a third being typed with the text tool.
+            "picture-text" => {
+                use crate::model::{Ink, Mark, PictureTool, Thickness};
+                let (photo, _) = sample_files(app);
+                let (width, height) = image::image_dimensions(&photo).unwrap_or((4, 3));
+                let target = app.stage(crate::app::Pending::File(photo.clone()));
+                let mut edit = crate::model::PictureEdit::new(
+                    target,
+                    crate::model::PictureSource::File(photo),
+                    width,
+                    height,
+                );
+                let (w, h) = (width as f32, height as f32);
+                let size = |thickness: Thickness| thickness.text_pixels(width, height);
+                edit.marks = vec![
+                    Mark::Text {
+                        at: [w * 0.06, h * 0.06],
+                        text: "Hello from orbit".into(),
+                        ink: Ink::Yellow,
+                        size: size(Thickness::Medium),
+                        backed: true,
+                        quarter: 0,
+                    },
+                    Mark::Text {
+                        at: [w * 0.08, h * 0.64],
+                        text: "Look at the\nhelmet".into(),
+                        ink: Ink::White,
+                        size: size(Thickness::Thick),
+                        backed: false,
+                        quarter: 0,
+                    },
+                ];
+                let brush = crate::model::Brush {
+                    tool: PictureTool::Text,
+                    ink: Ink::Blue,
+                    thickness: Thickness::Thin,
+                    backed: true,
+                };
+                edit.click_text(brush, [w * 0.55, h * 0.45]);
+                if let Some(crate::model::Typing {
+                    mark: Mark::Text { text, .. },
+                    ..
+                }) = &mut edit.typing
+                {
+                    *text = "Space walk".into();
+                }
+                app.open_picture_edit(edit);
+                app.picture_brush = brush;
             }
             // A pasted screenshot of text with a line of it pixelated, the
             // pixelate tool picked.
@@ -9694,7 +9745,7 @@ mod tests {
             egui::vec2(700.0, 500.0),
             egui::vec2(1180.0, 780.0),
         ] {
-            for page in ["picture-marks", "crop"] {
+            for page in ["picture-marks", "crop", "picture-text"] {
                 let mut app = self::app();
                 let ctx = egui::Context::default();
                 app.attach(&ctx);
@@ -10222,6 +10273,7 @@ mod tests {
             "crop",
             "picture-marks",
             "picture-marks,light",
+            "picture-text",
             "picture-pixelate",
             "compose-emoji",
             "voice",

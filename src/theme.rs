@@ -977,6 +977,7 @@ fastframe_icons::icons! {
         Sun => lucide "sun",
         Tag => "tag",
         Trash => lucide "trash-2",
+        Type => "type",
         Undo => "undo-2",
         User => lucide "user",
         UserMinus => "user-minus",

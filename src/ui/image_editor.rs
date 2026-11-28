@@ -5,9 +5,10 @@ use egui::{Align, Color32, Layout, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, 
 
 use super::widgets;
 use crate::app::{App, Pending};
+use crate::backend::picture_text;
 use crate::model::{
     Action, Brush, CropEdge, Ink, Mark, PictureCrop, PictureEdit, PictureSource, PictureTool,
-    Point, Thickness,
+    Point, Thickness, Typing,
 };
 use crate::theme::{self, Icon};
 
@@ -88,7 +89,6 @@ impl Placement {
     }
 
     /// Where a pixel of the source is on screen.
-    #[cfg(test)]
     fn to_screen(self, at: Point) -> Pos2 {
         let [x, y] = crate::model::turned_point(at, self.turns, self.width, self.height);
         self.picture.min + vec2(x, y) * self.scale
@@ -146,10 +146,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
                 ui.painter().image(id, picture, whole, Color32::WHITE);
             }
-            if brush.tool == PictureTool::Crop {
-                crop_handles(ui, &mut edit, picture, scale);
-            } else {
-                draw(ui, &mut edit, brush, place);
+            match brush.tool {
+                PictureTool::Crop => crop_handles(ui, &mut edit, picture, scale),
+                PictureTool::Text => text_tool(ui, &mut edit, brush, place),
+                _ => draw(ui, &mut edit, brush, place),
             }
             shade_outside(
                 ui,
@@ -209,12 +209,16 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 (bottom, bottom)
             };
             if brush.tool.inked() {
+                let before = brush;
                 ui.scope_builder(
                     egui::UiBuilder::new()
                         .max_rect(inks_row)
                         .layout(Layout::left_to_right(Align::Center)),
                     |ui| inks(ui, palette, locale, &mut brush),
                 );
+                if brush != before {
+                    edit.restyle_text(brush);
+                }
             }
             ui.scope_builder(
                 egui::UiBuilder::new()
@@ -289,6 +293,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 },
             );
         });
+    if change.is_some() {
+        // A turn, an undo or a reset works on the text as typed so far.
+        edit.finish_text();
+    }
     match change {
         Some(Change::Reset) => edit = edit.reset(),
         Some(Change::Turn { clockwise }) => edit = edit.turned(clockwise),
@@ -364,11 +372,127 @@ fn draw(ui: &mut egui::Ui, edit: &mut PictureEdit, brush: Brush, place: Placemen
     }
 }
 
+/// How far the pointer may move, in points, for a press to still count as
+/// a click with the text tool rather than a drag.
+const CLICK_SLOP: f32 = 4.0;
+
+/// With the text tool, a click types a text there or into the text under
+/// it, and a drag on a text moves it. While a text is being typed, a click
+/// elsewhere only keeps it. The text being typed is edited in place.
+fn text_tool(ui: &mut egui::Ui, edit: &mut PictureEdit, brush: Brush, place: Placement) {
+    // `Sense::DRAG` alone is no Tab stop; a click is told from a drag by
+    // how far the pointer went.
+    let id = ui.id().with("text");
+    let response = ui.interact(place.picture, id, Sense::DRAG);
+    let over_text = response
+        .hover_pos()
+        .is_some_and(|at| edit.text_at(place.to_source(at)).is_some());
+    let response = response.on_hover_cursor(if over_text {
+        egui::CursorIcon::Grab
+    } else {
+        egui::CursorIcon::Text
+    });
+    if response.drag_started()
+        && let Some(at) = ui.input(|input| input.pointer.press_origin())
+    {
+        let was_typing = edit.typing.is_some();
+        edit.finish_text();
+        edit.grab_text(place.to_source(at));
+        ui.data_mut(|data| data.insert_temp(id, (at, was_typing)));
+    }
+    if response.dragged()
+        && let Some(at) = response.interact_pointer_pos()
+    {
+        edit.move_text(place.to_source(at));
+    }
+    if response.drag_stopped() {
+        edit.drop_text();
+        let pressed = ui.data_mut(|data| data.remove_temp::<(Pos2, bool)>(id));
+        let now = ui.input(|input| input.pointer.latest_pos());
+        if let Some((at, was_typing)) = pressed
+            && now.is_some_and(|now| now.distance(at) < CLICK_SLOP)
+            && !was_typing
+        {
+            edit.click_text(brush, place.to_source(at));
+        }
+    }
+    typing_box(ui, edit, place);
+}
+
+/// The text being typed, as a field over the picture in the text's ink,
+/// size and background. Enter keeps it and Shift+Enter starts a line; the
+/// editor's keys see to Enter and Escape before the field does.
+fn typing_box(ui: &mut egui::Ui, edit: &mut PictureEdit, place: Placement) {
+    let id = ui.id().with("picture-text-box");
+    let Some(Typing {
+        mark:
+            Mark::Text {
+                at,
+                text,
+                ink,
+                size,
+                backed,
+                ..
+            },
+        ..
+    }) = &mut edit.typing
+    else {
+        ui.data_mut(|data| data.remove_temp::<Point>(id));
+        return;
+    };
+    let scale = place.scale;
+    let laid = picture_text::lay_out(text, *size);
+    let corner = place.to_screen(*at);
+    let block = Rect::from_min_size(corner, vec2(laid.size[0], laid.size[1]) * scale);
+    let [r, g, b] = ink.rgb();
+    let letters = if *backed {
+        let radius = *size * 0.25 * scale;
+        ui.painter()
+            .rect_filled(block, radius, Color32::from_rgb(r, g, b));
+        let [r, g, b] = picture_text::on_ink(ink.rgb());
+        Color32::from_rgb(r, g, b)
+    } else {
+        Color32::from_rgb(r, g, b)
+    };
+    let pad = *size * picture_text::PADDING * scale;
+    let start = corner + vec2(pad, pad);
+    // The field reaches the picture's right edge, so it does not wrap
+    // before there, and is as tall as the lines typed so far.
+    let room = Rect::from_min_max(
+        start,
+        pos2(
+            place.picture.max.x.max(start.x + 40.0),
+            (block.max.y - pad).max(start.y + *size * scale),
+        ),
+    );
+    let field = egui::TextEdit::multiline(text)
+        .id(id)
+        .font(theme::semibold(*size * scale))
+        .text_color(letters)
+        .frame(egui::Frame::NONE)
+        .margin(egui::Margin::ZERO)
+        .desired_rows(1)
+        .desired_width(room.width())
+        .return_key(egui::KeyboardShortcut::new(
+            egui::Modifiers::SHIFT,
+            egui::Key::Enter,
+        ));
+    let response = ui.put(room, field);
+    // Focus moves into a text once, when typing in it starts, so the
+    // keys can still leave it for the editor's buttons.
+    if ui.data(|data| data.get_temp::<Point>(id)) != Some(*at) {
+        response.request_focus();
+        ui.data_mut(|data| data.insert_temp(id, *at));
+    }
+}
+
 /// The marks drawn last, as a texture over the picture, and what they
 /// were drawn from, so a frame that changes none of it draws nothing anew.
 pub(crate) struct MarksLayer {
     marks: Vec<Mark>,
     drawing: Option<Mark>,
+    /// The text left out because it is being typed into.
+    hidden: Option<usize>,
     /// The source's size, its turn, and the layer's size in pixels.
     shape: (u32, u32, u8, [u32; 2]),
     blocks: Option<std::sync::Arc<crate::model::PictureBlocks>>,
@@ -387,8 +511,14 @@ impl MarksLayer {
             && self.behind == behind
             && self.marks == edit.marks
             && self.drawing == edit.drawing
+            && self.hidden == hidden(edit)
             && self.blocks == edit.blocks
     }
+}
+
+/// The text being typed into, which the field draws instead of the layer.
+fn hidden(edit: &PictureEdit) -> Option<usize> {
+    edit.typing.as_ref().and_then(|typing| typing.replaces)
 }
 
 /// The texture the marks are drawn on: rasterised by the code that writes
@@ -418,8 +548,14 @@ fn marks_texture(
         return Some(layer.texture.id());
     }
     let blocks = edit.blocks.as_deref();
+    let hidden = hidden(edit);
     let drawn = crate::backend::picture_edit::preview_layer(
-        edit.marks.iter().chain(&edit.drawing),
+        edit.marks
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| Some(*index) != hidden)
+            .map(|(_, mark)| mark)
+            .chain(&edit.drawing),
         (edit.width, edit.height),
         edit.turns,
         size,
@@ -445,6 +581,7 @@ fn marks_texture(
     *cache = Some(MarksLayer {
         marks: edit.marks.clone(),
         drawing: edit.drawing.clone(),
+        hidden,
         shape,
         blocks: edit.blocks.clone(),
         behind,
@@ -531,6 +668,7 @@ fn tools(
             PictureTool::Arrow => (Icon::ArrowUpRight, crate::i18n::gettext(locale, "Arrow")),
             PictureTool::Rectangle => (Icon::Square, crate::i18n::gettext(locale, "Rectangle")),
             PictureTool::Pixelate => (Icon::Grid, crate::i18n::gettext(locale, "Pixelate")),
+            PictureTool::Text => (Icon::Type, crate::i18n::gettext(locale, "Text")),
         };
         let response = choice(ui, palette, &label, current == tool, |ui, rect, tint| {
             let size = 18.0;
@@ -579,20 +717,33 @@ fn inks(
     }
     ui.add_space(10.0);
     let [r, g, b] = brush.ink.rgb();
+    let text = brush.tool == PictureTool::Text;
     for (thickness, label, radius) in [
         (
             Thickness::Thin,
-            crate::i18n::gettext(locale, "Thin line"),
+            if text {
+                crate::i18n::gettext(locale, "Small text")
+            } else {
+                crate::i18n::gettext(locale, "Thin line")
+            },
             2.5,
         ),
         (
             Thickness::Medium,
-            crate::i18n::gettext(locale, "Medium line"),
+            if text {
+                crate::i18n::gettext(locale, "Medium text")
+            } else {
+                crate::i18n::gettext(locale, "Medium line")
+            },
             4.0,
         ),
         (
             Thickness::Thick,
-            crate::i18n::gettext(locale, "Thick line"),
+            if text {
+                crate::i18n::gettext(locale, "Large text")
+            } else {
+                crate::i18n::gettext(locale, "Thick line")
+            },
             6.0,
         ),
     ] {
@@ -612,6 +763,34 @@ fn inks(
         });
         if response.clicked() {
             brush.thickness = thickness;
+        }
+    }
+    if text {
+        ui.add_space(10.0);
+        let label = crate::i18n::gettext(locale, "Text background");
+        let response = choice(ui, palette, &label, brush.backed, |ui, rect, tint| {
+            // A letter on a box in the ink when on, and in its outline when off.
+            let box_ = Rect::from_center_size(rect.center(), Vec2::splat(18.0));
+            let ink = Color32::from_rgb(r, g, b);
+            let letter = if brush.backed {
+                ui.painter().rect_filled(box_, 4.0, ink);
+                let [r, g, b] = picture_text::on_ink(brush.ink.rgb());
+                Color32::from_rgb(r, g, b)
+            } else {
+                ui.painter()
+                    .rect_stroke(box_, 4.0, Stroke::new(1.5, tint), StrokeKind::Inside);
+                tint
+            };
+            ui.painter().text(
+                box_.center(),
+                egui::Align2::CENTER_CENTER,
+                "A",
+                theme::semibold(12.0),
+                letter,
+            );
+        });
+        if response.clicked() {
+            brush.backed = !brush.backed;
         }
     }
 }

@@ -2337,10 +2337,17 @@ pub struct PictureEdit {
     pub turns: u8,
     /// What has been drawn on the picture, oldest first.
     pub marks: Vec<Mark>,
-    /// Marks taken back by Undo, the latest last, for Redo to put back.
-    pub undone: Vec<Mark>,
+    /// The changes made to the marks, the latest last, for Undo. Marks the
+    /// editor reopened with have none; Undo takes those off the top.
+    pub done: Vec<Step>,
+    /// The changes Undo took back, the latest last, for Redo.
+    pub undone: Vec<Step>,
     /// The mark the pointer is drawing now, until it lets go.
     pub drawing: Option<Mark>,
+    /// The text being typed, until Enter, a click elsewhere or another tool.
+    pub typing: Option<Typing>,
+    /// The text the pointer is moving, until it lets go.
+    pub holding: Option<Holding>,
     /// The colours a pixelated region is painted in, once they have been
     /// read from the picture off the interface thread.
     pub blocks: Option<std::sync::Arc<PictureBlocks>>,
@@ -2362,8 +2369,11 @@ impl PictureEdit {
             crop: PictureCrop::full(width, height),
             turns: 0,
             marks: Vec::new(),
+            done: Vec::new(),
             undone: Vec::new(),
             drawing: None,
+            typing: None,
+            holding: None,
             blocks: None,
         }
     }
@@ -2412,32 +2422,223 @@ impl PictureEdit {
         if let Some(mark) = self.drawing.take()
             && mark.visible(self.width, self.height)
         {
-            self.marks.push(mark);
+            self.add(mark);
+        }
+    }
+
+    /// Puts a mark on top, as one step for Undo.
+    fn add(&mut self, mark: Mark) {
+        self.marks.push(mark);
+        self.done.push(Step::Top(None));
+        self.undone.clear();
+    }
+
+    /// Replaces the mark at `at`, as one step for Undo, when it changed.
+    fn replace(&mut self, at: usize, mark: Mark) {
+        if let Some(slot) = self.marks.get_mut(at)
+            && *slot != mark
+        {
+            let was = std::mem::replace(slot, mark);
+            self.done.push(Step::Swap { at, mark: was });
             self.undone.clear();
         }
     }
 
     /// Picks another tool for the brush. The mark being drawn is kept as it
-    /// stands, since only the tool that began it sees the pointer let go.
+    /// stands, since only the tool that began it sees the pointer let go,
+    /// and so is the text being typed.
     pub fn pick_tool(&mut self, brush: &mut Brush, tool: PictureTool) {
         if brush.tool != tool {
             self.finish_mark();
+            self.finish_text();
             brush.tool = tool;
         }
     }
 
-    /// Takes the latest mark back.
+    /// Takes the latest change back: a mark put on top comes off, and a
+    /// text typed over or moved goes back to how it was.
     pub fn undo(&mut self) {
-        if let Some(mark) = self.marks.pop() {
-            self.undone.push(mark);
+        match self.done.pop() {
+            Some(Step::Swap { at, mark }) => {
+                if let Some(slot) = self.marks.get_mut(at) {
+                    let now = std::mem::replace(slot, mark);
+                    self.undone.push(Step::Swap { at, mark: now });
+                }
+            }
+            Some(Step::Top(_)) | None => {
+                if let Some(mark) = self.marks.pop() {
+                    self.undone.push(Step::Top(Some(mark)));
+                }
+            }
         }
     }
 
-    /// Puts back the mark Undo took last.
+    /// Makes the change Undo took back last again.
     pub fn redo(&mut self) {
-        if let Some(mark) = self.undone.pop() {
-            self.marks.push(mark);
+        match self.undone.pop() {
+            Some(Step::Top(Some(mark))) => {
+                self.marks.push(mark);
+                self.done.push(Step::Top(None));
+            }
+            Some(Step::Swap { at, mark }) => {
+                if let Some(slot) = self.marks.get_mut(at) {
+                    let now = std::mem::replace(slot, mark);
+                    self.done.push(Step::Swap { at, mark: now });
+                }
+            }
+            Some(Step::Top(None)) | None => {}
         }
+    }
+
+    /// Starts typing where the picture was clicked: into the text under the
+    /// click, or a new one there in the brush's ink, size and background.
+    /// Any text being typed is kept first.
+    pub fn click_text(&mut self, brush: Brush, at: Point) {
+        self.finish_text();
+        let at = self.inside(at);
+        if let Some(index) = self.text_at(at) {
+            let mut mark = self.marks[index].clone();
+            self.upright(&mut mark);
+            self.typing = Some(Typing {
+                mark,
+                replaces: Some(index),
+            });
+            return;
+        }
+        let size = brush.thickness.text_pixels(self.width, self.height);
+        let laid = crate::backend::picture_text::lay_out("", size);
+        // The click lands on the middle of the first line, just inside it.
+        let pad = size * crate::backend::picture_text::PADDING;
+        let [dx, dy] = unturned_offset([-pad, -laid.size[1] / 2.0], self.turns);
+        self.typing = Some(Typing {
+            mark: Mark::Text {
+                at: [at[0] + dx, at[1] + dy],
+                text: String::new(),
+                ink: brush.ink,
+                size,
+                backed: brush.backed,
+                quarter: self.turns,
+            },
+            replaces: None,
+        });
+    }
+
+    /// Gives the text being typed the brush's ink, size and background.
+    pub fn restyle_text(&mut self, brush: Brush) {
+        let (width, height) = (self.width, self.height);
+        if let Some(Typing {
+            mark: Mark::Text {
+                ink, size, backed, ..
+            },
+            ..
+        }) = &mut self.typing
+        {
+            *ink = brush.ink;
+            *size = brush.thickness.text_pixels(width, height);
+            *backed = brush.backed;
+        }
+    }
+
+    /// Keeps the text being typed, as one step for Undo: a new one goes on
+    /// top unless nothing was typed, and a text typed over is replaced in
+    /// place, emptied or not, unless nothing about it changed.
+    pub fn finish_text(&mut self) {
+        let Some(Typing { mark, replaces }) = self.typing.take() else {
+            return;
+        };
+        match replaces {
+            None if mark.visible(self.width, self.height) => self.add(mark),
+            Some(index)
+                if self
+                    .marks
+                    .get(index)
+                    .is_some_and(|was| !same_words(was, &mark)) =>
+            {
+                self.replace(index, mark);
+            }
+            None | Some(_) => {}
+        }
+    }
+
+    /// Drops the text being typed, leaving the marks as they were.
+    pub fn cancel_text(&mut self) {
+        self.typing = None;
+    }
+
+    /// The text under a point of the source, the one on top first.
+    pub fn text_at(&self, at: Point) -> Option<usize> {
+        self.marks
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, mark)| mark.visible(self.width, self.height) && mark.holds(at))
+            .map(|(index, _)| index)
+    }
+
+    /// Takes hold of the text under `at` to move it, unless none is there.
+    pub fn grab_text(&mut self, at: Point) -> bool {
+        let at = self.inside(at);
+        let Some(index) = self.text_at(at) else {
+            return false;
+        };
+        let Mark::Text { at: corner, .. } = &self.marks[index] else {
+            return false;
+        };
+        self.holding = Some(Holding {
+            index,
+            was: self.marks[index].clone(),
+            grip: [at[0] - corner[0], at[1] - corner[1]],
+        });
+        true
+    }
+
+    /// Carries the text held to the pointer at `at`.
+    pub fn move_text(&mut self, at: Point) {
+        let at = self.inside(at);
+        if let Some(Holding { index, grip, .. }) = self.holding
+            && let Some(Mark::Text { at: corner, .. }) = self.marks.get_mut(index)
+        {
+            *corner = [at[0] - grip[0], at[1] - grip[1]];
+        }
+    }
+
+    /// Lets go of the text held, as one step for Undo when it moved.
+    pub fn drop_text(&mut self) {
+        if let Some(Holding { index, was, .. }) = self.holding.take()
+            && let Some(moved) = self.marks.get(index).cloned()
+        {
+            self.marks[index] = was;
+            self.replace(index, moved);
+        }
+    }
+
+    /// Turns a text to read upright in the editor's present view, its
+    /// top-left corner where the turned block's top-left corner was.
+    fn upright(&self, mark: &mut Mark) {
+        let turns = self.turns;
+        let (width, height) = (self.width, self.height);
+        let Mark::Text {
+            at,
+            text,
+            size,
+            quarter,
+            ..
+        } = mark
+        else {
+            return;
+        };
+        if *quarter == turns {
+            return;
+        }
+        let [w, h] = crate::backend::picture_text::lay_out(text, *size).size;
+        let shown = [[0.0, 0.0], [w, 0.0], [0.0, h], [w, h]].map(|corner| {
+            let [dx, dy] = unturned_offset(corner, *quarter);
+            turned_point([at[0] + dx, at[1] + dy], turns, width, height)
+        });
+        let left = shown.iter().map(|[x, _]| *x).fold(f32::INFINITY, f32::min);
+        let top = shown.iter().map(|[_, y]| *y).fold(f32::INFINITY, f32::min);
+        *at = unturned_point([left, top], turns, width, height);
+        *quarter = turns;
     }
 
     /// A point held inside the source picture.
@@ -2484,10 +2685,89 @@ impl PictureEdit {
             crop: PictureCrop::full(self.width, self.height),
             turns: 0,
             marks: Vec::new(),
+            done: Vec::new(),
             undone: Vec::new(),
             drawing: None,
+            typing: None,
+            holding: None,
             ..self
         }
+    }
+}
+
+/// One change to a picture's marks, which Undo and Redo walk across.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step {
+    /// A mark put on top. While undone, it waits here to go back.
+    Top(Option<Mark>),
+    /// The mark at `at` swapped for another version of itself: a text typed
+    /// over or moved. Walking across it swaps the two again.
+    Swap { at: usize, mark: Mark },
+}
+
+/// A text being typed on the picture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Typing {
+    /// Always a `Mark::Text`, as typed so far.
+    pub mark: Mark,
+    /// Where in the marks the text typed over sits; none for a new one.
+    /// The editor hides that one while it is typed into.
+    pub replaces: Option<usize>,
+}
+
+/// A text the pointer is moving.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Holding {
+    pub index: usize,
+    /// The text where it was, for Undo to put it back.
+    pub was: Mark,
+    /// Where the pointer took hold, from the text's corner.
+    pub grip: Point,
+}
+
+/// Whether two texts say the same thing in the same ink, size and
+/// background, wherever they sit.
+fn same_words(a: &Mark, b: &Mark) -> bool {
+    match (a, b) {
+        (
+            Mark::Text {
+                text,
+                ink,
+                size,
+                backed,
+                ..
+            },
+            Mark::Text {
+                text: other_text,
+                ink: other_ink,
+                size: other_size,
+                backed: other_backed,
+                ..
+            },
+        ) => text == other_text && ink == other_ink && size == other_size && backed == other_backed,
+        _ => a == b,
+    }
+}
+
+/// An offset in a text's own block carried into the source's pixels: the
+/// block reads upright with the picture turned `quarter` times clockwise,
+/// so it is turned back that many quarters.
+pub fn unturned_offset([x, y]: Point, quarter: u8) -> Point {
+    match quarter % 4 {
+        1 => [y, -x],
+        2 => [-x, -y],
+        3 => [-y, x],
+        _ => [x, y],
+    }
+}
+
+/// An offset in the source's pixels carried into a text's own block.
+pub fn turned_offset([x, y]: Point, quarter: u8) -> Point {
+    match quarter % 4 {
+        1 => [-y, x],
+        2 => [-x, -y],
+        3 => [y, -x],
+        _ => [x, y],
     }
 }
 
@@ -2519,17 +2799,21 @@ pub enum PictureTool {
     Arrow,
     Rectangle,
     Pixelate,
+    /// A click types a text there, or into the text under it; a drag on a
+    /// text moves it.
+    Text,
 }
 
 impl PictureTool {
     /// Every tool, in the order the editor offers them.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Crop,
         Self::Pen,
         Self::Highlighter,
         Self::Arrow,
         Self::Rectangle,
         Self::Pixelate,
+        Self::Text,
     ];
 
     /// Whether the tool draws in an ink and a thickness.
@@ -2595,6 +2879,17 @@ impl Thickness {
         };
         (width.max(height) as f32 * share).max(2.0)
     }
+
+    /// The letters' size, for the text tool, in the pixels of a picture this
+    /// big.
+    pub fn text_pixels(self, width: u32, height: u32) -> f32 {
+        let share = match self {
+            Self::Thin => 0.035,
+            Self::Medium => 0.055,
+            Self::Thick => 0.085,
+        };
+        (width.max(height) as f32 * share).max(12.0)
+    }
 }
 
 /// How many times wider a highlighter is than a pen of the same thickness.
@@ -2609,6 +2904,8 @@ pub struct Brush {
     pub tool: PictureTool,
     pub ink: Ink,
     pub thickness: Thickness,
+    /// Whether a text gets a box in the ink behind it.
+    pub backed: bool,
 }
 
 impl Default for Brush {
@@ -2617,6 +2914,7 @@ impl Default for Brush {
             tool: PictureTool::Pen,
             ink: Ink::Red,
             thickness: Thickness::Medium,
+            backed: false,
         }
     }
 }
@@ -2650,6 +2948,22 @@ pub enum Mark {
     /// Every block of `pixel_block`'s side the region touches is painted
     /// over with its average colour.
     Pixelate { from: Point, to: Point },
+    /// Words in Inter, a line per `\n`.
+    Text {
+        /// The block's top-left corner, padding included, as it reads
+        /// upright.
+        at: Point,
+        text: String,
+        ink: Ink,
+        /// The letters' size.
+        size: f32,
+        /// A box in the ink behind the letters, which then take white or
+        /// black.
+        backed: bool,
+        /// The picture's quarter turns when the text was placed: it reads
+        /// upright in that view, and turns with the picture after.
+        quarter: u8,
+    },
 }
 
 impl Mark {
@@ -2658,7 +2972,8 @@ impl Mark {
         let ink = brush.ink;
         let line = brush.thickness.pixels(width, height);
         Some(match brush.tool {
-            PictureTool::Crop => return None,
+            // A text is started by a click, not a drag.
+            PictureTool::Crop | PictureTool::Text => return None,
             PictureTool::Pen => Self::Pen {
                 points: vec![at],
                 ink,
@@ -2698,7 +3013,25 @@ impl Mark {
             Self::Arrow { to, .. } | Self::Rectangle { to, .. } | Self::Pixelate { to, .. } => {
                 *to = at;
             }
+            Self::Text { .. } => {}
         }
+    }
+
+    /// Whether a point of the source falls on this text's block.
+    fn holds(&self, point: Point) -> bool {
+        let Self::Text {
+            at,
+            text,
+            size,
+            quarter,
+            ..
+        } = self
+        else {
+            return false;
+        };
+        let [x, y] = turned_offset([point[0] - at[0], point[1] - at[1]], *quarter);
+        let [w, h] = crate::backend::picture_text::lay_out(text, *size).size;
+        (0.0..=w).contains(&x) && (0.0..=h).contains(&y)
     }
 
     /// Whether the mark leaves anything to see on a picture this big: a
@@ -2712,15 +3045,17 @@ impl Mark {
             Self::Pixelate { from, to } => {
                 sized(from, to) && !pixel_cells(*from, *to, width, height).is_empty()
             }
+            Self::Text { text, .. } => !text.trim().is_empty(),
         }
     }
 
     /// The colour it is drawn in, straight RGBA, when it has one.
     pub fn rgba(&self) -> Option<[u8; 4]> {
         let ([r, g, b], alpha) = match self {
-            Self::Pen { ink, .. } | Self::Arrow { ink, .. } | Self::Rectangle { ink, .. } => {
-                (ink.rgb(), u8::MAX)
-            }
+            Self::Pen { ink, .. }
+            | Self::Arrow { ink, .. }
+            | Self::Rectangle { ink, .. }
+            | Self::Text { ink, .. } => (ink.rgb(), u8::MAX),
             Self::Highlighter { ink, .. } => (ink.rgb(), HIGHLIGHTER_ALPHA),
             Self::Pixelate { .. } => return None,
         };
@@ -4541,6 +4876,167 @@ mod tests {
         let again = PictureEdit::reopened(3, edit.origin());
         assert_eq!(again.marks, edit.marks);
         assert_eq!((again.turns, again.crop), (edit.turns, edit.crop));
+    }
+
+    /// The text tool's brush.
+    fn writer() -> super::Brush {
+        super::Brush {
+            tool: super::PictureTool::Text,
+            ..pen()
+        }
+    }
+
+    /// Types `words` into the text being typed.
+    fn typed(edit: &mut PictureEdit, words: &str) {
+        if let Some(super::Typing {
+            mark: super::Mark::Text { text, .. },
+            ..
+        }) = &mut edit.typing
+        {
+            *text = words.into();
+        }
+    }
+
+    fn words(mark: &super::Mark) -> &str {
+        match mark {
+            super::Mark::Text { text, .. } => text,
+            _ => "",
+        }
+    }
+
+    fn corner(mark: &super::Mark) -> super::Point {
+        match mark {
+            super::Mark::Text { at, .. } => *at,
+            _ => [f32::NAN; 2],
+        }
+    }
+
+    #[test]
+    fn a_typed_text_is_one_step_and_an_empty_one_is_not_kept() {
+        let mut edit =
+            PictureEdit::new(0, PictureSource::File(PathBuf::from("photo.jpg")), 800, 600);
+        edit.click_text(writer(), [100.0, 100.0]);
+        edit.finish_text();
+        assert!(edit.marks.is_empty(), "nothing typed, nothing kept");
+        edit.click_text(writer(), [100.0, 100.0]);
+        typed(&mut edit, "   ");
+        edit.finish_text();
+        assert!(edit.marks.is_empty(), "spaces alone are not kept");
+        edit.click_text(writer(), [100.0, 100.0]);
+        typed(&mut edit, "Hello\nthere");
+        edit.finish_text();
+        assert_eq!(edit.marks.len(), 1);
+        assert_eq!(
+            edit.text_at([100.0, 100.0]),
+            Some(0),
+            "the click is inside it"
+        );
+        edit.undo();
+        assert!(edit.marks.is_empty());
+        edit.redo();
+        assert_eq!(words(&edit.marks[0]), "Hello\nthere");
+    }
+
+    #[test]
+    fn typing_over_and_moving_a_text_are_one_step_each() {
+        let mut edit =
+            PictureEdit::new(0, PictureSource::File(PathBuf::from("photo.jpg")), 800, 600);
+        edit.click_text(writer(), [100.0, 100.0]);
+        typed(&mut edit, "Hi");
+        edit.finish_text();
+        drawn(&mut edit, [500.0, 500.0], [550.0, 550.0]);
+
+        edit.click_text(writer(), [100.0, 100.0]);
+        assert_eq!(edit.typing.as_ref().unwrap().replaces, Some(0));
+        typed(&mut edit, "Bye");
+        edit.finish_text();
+        assert_eq!(edit.marks.len(), 2, "typed over in place");
+        assert_eq!(words(&edit.marks[0]), "Bye");
+        // Clicking in and out without a change is no step.
+        edit.click_text(writer(), [100.0, 100.0]);
+        edit.finish_text();
+        let before = corner(&edit.marks[0]);
+        assert!(edit.grab_text([100.0, 100.0]));
+        edit.move_text([200.0, 150.0]);
+        edit.move_text([300.0, 200.0]);
+        edit.drop_text();
+        assert_eq!(
+            corner(&edit.marks[0]),
+            [before[0] + 200.0, before[1] + 100.0]
+        );
+        assert!(!edit.grab_text([700.0, 50.0]), "no text there to hold");
+
+        edit.undo();
+        assert_eq!(corner(&edit.marks[0]), before, "the move goes back");
+        assert_eq!(words(&edit.marks[0]), "Bye");
+        edit.undo();
+        assert_eq!(words(&edit.marks[0]), "Hi", "then the typing");
+        edit.undo();
+        assert_eq!(edit.marks.len(), 1, "then the line on top");
+        edit.redo();
+        edit.redo();
+        edit.redo();
+        assert_eq!(words(&edit.marks[0]), "Bye");
+        assert_eq!(
+            corner(&edit.marks[0]),
+            [before[0] + 200.0, before[1] + 100.0]
+        );
+    }
+
+    #[test]
+    fn emptying_a_text_takes_it_away_and_undo_brings_it_back() {
+        let mut edit =
+            PictureEdit::new(0, PictureSource::File(PathBuf::from("photo.jpg")), 800, 600);
+        edit.click_text(writer(), [100.0, 100.0]);
+        typed(&mut edit, "Hi");
+        edit.finish_text();
+        edit.click_text(writer(), [100.0, 100.0]);
+        typed(&mut edit, "");
+        edit.finish_text();
+        assert_eq!(edit.text_at([100.0, 100.0]), None, "nothing left to click");
+        edit.undo();
+        assert_eq!(words(&edit.marks[0]), "Hi");
+        // Escape drops what was typed and keeps the text as it was.
+        edit.click_text(writer(), [100.0, 100.0]);
+        typed(&mut edit, "gone");
+        edit.cancel_text();
+        assert_eq!(words(&edit.marks[0]), "Hi");
+    }
+
+    #[test]
+    fn a_text_turns_with_the_picture_and_reads_upright_when_typed_into() {
+        let mut edit =
+            PictureEdit::new(0, PictureSource::File(PathBuf::from("photo.jpg")), 800, 600);
+        edit.click_text(writer(), [100.0, 100.0]);
+        typed(&mut edit, "Hi");
+        edit.finish_text();
+        let mut turned = edit.clone().turned(true);
+        assert_eq!(turned.marks, edit.marks, "it stays on the picture's pixels");
+        turned.click_text(writer(), [100.0, 100.0]);
+        let Some(super::Typing {
+            mark: super::Mark::Text { quarter, .. },
+            ..
+        }) = &turned.typing
+        else {
+            panic!("typing into the text under the click");
+        };
+        assert_eq!(*quarter, 1, "upright in the turned view while typed into");
+        // Restyled while typed: the brush's ink, size and background.
+        turned.restyle_text(super::Brush {
+            ink: super::Ink::Blue,
+            backed: true,
+            ..writer()
+        });
+        turned.finish_text();
+        assert!(matches!(
+            turned.marks[0],
+            super::Mark::Text {
+                ink: super::Ink::Blue,
+                backed: true,
+                quarter: 1,
+                ..
+            }
+        ));
     }
 
     #[test]

@@ -8777,8 +8777,10 @@ impl App {
             }
             Action::ApplyPictureEdit => {
                 if let Some(mut edit) = self.picture_edit.take() {
-                    // Enter can keep the edit with the pointer still down.
+                    // Enter can keep the edit with the pointer still down,
+                    // and the check can keep it with a text still typed.
                     edit.finish_mark();
+                    edit.finish_text();
                     // Held against the attachment until the file lands, so a
                     // second edit started meanwhile cannot take its origin.
                     let origin = edit.origin();
