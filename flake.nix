@@ -170,6 +170,10 @@
             # derivation's inputs: keep the bundled build.
             dontCargoUseSystemLibs = true;
 
+            # The suite runs in `nix develop` before installing; here it would
+            # recompile every crate in test mode, doubling the build.
+            doCheck = false;
+
             # The vendored OpenSSL (through rusqlite's bundled SQLCipher) embeds
             # its build line, compiler path included, in the binary. The app
             # never runs it, but the text alone would keep the whole compiler
