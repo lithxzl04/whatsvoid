@@ -33,7 +33,7 @@ impl Worker {
         self.file_statuses([Arrived {
             sender,
             id: &info.id,
-            posted_at: info.timestamp.timestamp(),
+            posted_at: info.timestamp.as_secs(),
             own,
             name: (!info.push_name.is_empty()).then(|| info.push_name.to_string()),
             raw,
@@ -221,7 +221,7 @@ impl Worker {
             let Some(viewer) = viewer.filter(|viewer| !self.is_me(viewer)) else {
                 return;
             };
-            let at = receipt.timestamp.timestamp();
+            let at = receipt.timestamp.as_secs();
             let mut changed = false;
             for id in &receipt.message_ids {
                 match self.archive.add_status_viewer(id.as_str(), &viewer, at) {
@@ -715,7 +715,7 @@ impl Worker {
         let at = update
             .action_timestamp
             .unwrap_or(update.timestamp)
-            .timestamp_millis();
+            .as_millis();
         match self.archive.set_status_mute(&id, update.muted, at) {
             Ok(true) => self.emit_status_mutes(),
             Ok(false) => {}
@@ -859,7 +859,7 @@ fn status_stem(sender: &str, id: &str) -> String {
 
 /// The picture or video an update carries, with its type.
 fn status_media(raw: &wa::Message) -> Option<(Box<dyn Downloadable>, String)> {
-    let base = raw.get_base_message();
+    let base = raw.outer_base();
     if let Some(image) = base.image_message.as_option() {
         return Some((
             Box::new(image.clone()),
@@ -877,7 +877,7 @@ const STATUS_BROADCAST: &str = "status@broadcast";
 
 /// The id of the update this message deletes, if it is a deletion.
 fn revoked_id(raw: &wa::Message) -> Option<&str> {
-    let protocol = raw.get_base_message().protocol_message.as_option()?;
+    let protocol = raw.outer_base().protocol_message.as_option()?;
     if protocol.r#type != Some(wa::message::protocol_message::Type::REVOKE) {
         return None;
     }
@@ -904,7 +904,7 @@ fn shown(raw: &wa::Message) -> Option<Content> {
 
 fn status_item(record: StatusRecord, dir: &Path) -> Option<Item> {
     let raw = wa::Message::decode_from_slice(&record.raw).ok()?;
-    let base = raw.get_base_message();
+    let base = raw.outer_base();
     let mut content = shown(&raw)?;
     // Named as `download_status` names it, from the protocol's own type.
     if let (Content::Image { media, .. } | Content::Video { media, .. }, Some((_, mime))) =
@@ -1445,7 +1445,7 @@ mod tests {
     }
 
     fn mute_update(jid: &str, muted: bool, at: i64) -> wa_events::UserStatusMuteUpdate {
-        let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp_millis(at).unwrap();
+        let at = whatsapp_rust::wacore::time::from_millis(at).unwrap();
         wa_events::UserStatusMuteUpdate::builder()
             .jid(jid.parse().unwrap())
             .muted(muted)

@@ -181,7 +181,7 @@ pub(super) fn list(
 
 /// Re-resolve every click against the archived protobuf, never UI-supplied ids or text.
 fn response(original: &wa::Message, button: usize, choice: Option<usize>) -> Option<wa::Message> {
-    let base = original.get_base_message();
+    let base = original.outer_base();
     let parsed = parse(base)?;
     let Content::Interactive {
         card: Some(card), ..
@@ -463,7 +463,7 @@ mod tests {
             let mut source = own_message("original", 123);
             source.from_me = false;
             source.sender = PEER.into();
-            source.content = classify(request.get_base_message()).unwrap();
+            source.content = classify(request.outer_base()).unwrap();
             assert!(
                 !serde_json::to_string(&source.content)
                     .unwrap()
@@ -479,7 +479,7 @@ mod tests {
             assert_eq!(context.stanza_id.as_deref(), Some("original"));
             assert_eq!(context.participant.as_deref(), Some(PEER));
             assert_eq!(context.expiration, Some(86400));
-            assert!(is_request(context.quoted_message.get_base_message()));
+            assert!(is_request(context.quoted_message.outer_base()));
             assert_eq!(classify(&reply).unwrap().summary(), "Continue");
             assert_eq!(media_type_from_message(&reply), media_type);
             assert_eq!(
