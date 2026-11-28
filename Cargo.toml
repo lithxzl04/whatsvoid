@@ -59,7 +59,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # and recent sticker sync events (#1538), boolean AB props (#1539), favorite
 # chats sync (#1544), media re-upload that works and expired downloads that no
 # longer force a media_conn refresh each (#1648, #1653, #1659; the 429s of
-# WhatsVoid #405), and the typed send, edit, picture and poll APIs (#1614, #1626,
+# ZapFast #405), and the typed send, edit, picture and poll APIs (#1614, #1626,
 # #1630, #1640). Protobuf structs are non-exhaustive since #1676, so they are
 # built from `Default` and assigned field by field. Device-store
 # compatibility retains the legacy created_at column. All carried fixes have
@@ -139,7 +139,7 @@ openh264-sys2 = { version = "0.9", default-features = false }
 # has it.
 mp4 = { git = "https://github.com/crmne/mp4-rust", rev = "35560e94f5e871a2b2d88bfe964013b39af131e8" }
 # rodio decodes and mixes; fastframe-audio plays and records, so neither of
-# rodio's own device features is on. The crmne/rodio fork (branch `whatsvoid`)
+# rodio's own device features is on. The crmne/rodio fork (branch `zapfast`)
 # is upstream's master, which carries what no release has yet:
 # RustAudio/rodio#833 (https://github.com/RustAudio/rodio/pull/833), without
 # which an MP4 with a picture and a sound track plays a tenth of a second of
@@ -222,7 +222,7 @@ fastframe-update = { git = "https://github.com/crmne/fastframe", tag = "v0.17.1"
 
 [patch.crates-io]
 # crmne/egui apps-0.36.2, shared with Spotifast, RekordFlash and TonePush: egui
-# 0.36.2 with right-to-left shaping and glyph clusters from lithxzl04/whatsvoid#144
+# 0.36.2 with right-to-left shaping and glyph clusters from crmne/zapfast#144
 # and digits shaped left to right in text without right-to-left letters (#184)
 # (emilk/egui#8577), egui's busy-loop fix (emilk/egui#8398), and eframe pacing
 # Wayland frames by the compositor's frame callbacks so a window the
