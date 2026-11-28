@@ -1093,6 +1093,9 @@ pub struct Staged {
     pub item: Pending,
     /// Bounded pixels retained so a replacement window can upload them again.
     pub preview: Option<std::sync::Arc<egui::ColorImage>>,
+    /// A moving picture, which the editor would flatten to its first frame.
+    /// Read once when staged, not on every frame the strip is drawn.
+    pub animated: bool,
 }
 
 impl App {
@@ -1136,10 +1139,13 @@ impl App {
                 rgba: std::sync::Arc::clone(rgba),
             });
         }
+        let animated =
+            matches!(&item, Pending::File(path) if Pending::is_animated_picture_file(path));
         Staged {
             id,
             item,
             preview: None,
+            animated,
         }
     }
 
@@ -1212,6 +1218,26 @@ impl Pending {
         mime_guess2::from_path(path)
             .first()
             .is_some_and(|mime| mime.type_() == "image")
+    }
+
+    /// Whether this picture file moves: any GIF, or a WebP whose extended
+    /// header sets the animation flag. A file that cannot be read counts as still.
+    pub fn is_animated_picture_file(path: &std::path::Path) -> bool {
+        match mime_guess2::from_path(path).first_raw() {
+            Some("image/gif") => true,
+            Some("image/webp") => {
+                // "RIFF", size, "WEBP", then a "VP8X" chunk whose flags byte
+                // (offset 20) has the animation bit, 0x02.
+                let mut head = [0; 21];
+                std::fs::File::open(path)
+                    .and_then(|mut file| std::io::Read::read_exact(&mut file, &mut head))
+                    .is_ok()
+                    && &head[..4] == b"RIFF"
+                    && &head[8..16] == b"WEBPVP8X"
+                    && head[20] & 0x02 != 0
+            }
+            _ => false,
+        }
     }
 
     /// Whether this file can be decoded and sent as a WhatsApp view-once photo.
@@ -8715,6 +8741,9 @@ impl App {
                     None => None,
                 };
                 let file = match self.staged_at(target) {
+                    // The pencil is hidden for a moving picture; a shortcut
+                    // must not open it either.
+                    Some(at) if self.pending[at].animated => None,
                     Some(at) => match &self.pending[at].item {
                         Pending::File(path) => Some(path.clone()),
                         Pending::Picture { .. } | Pending::Document(_) => None,
@@ -13159,6 +13188,48 @@ mod tests {
         assert_eq!(app.dialog, None);
     }
 
+    /// The editor writes one frame, so a GIF or animated WebP is never
+    /// offered it, by the pencil or a shortcut; a still picture still is.
+    #[test]
+    fn a_moving_picture_is_not_offered_the_editor() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, bytes: &[u8]| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        // A WebP's extended header: "RIFF", size, "WEBP", "VP8X", chunk size, flags.
+        let webp = |flags: u8| {
+            let mut head = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0".to_vec();
+            head.push(flags);
+            head.extend([0; 9]);
+            head
+        };
+        let moving = write("moving.webp", &webp(0x12));
+        let still = write("still.png", b"\x89PNG\r\n\x1a\n");
+        assert!(Pending::is_animated_picture_file(&write(
+            "a.gif", b"GIF89a"
+        )));
+        assert!(Pending::is_animated_picture_file(&moving));
+        assert!(!Pending::is_animated_picture_file(&write(
+            "still.webp",
+            &webp(0x10)
+        )));
+        assert!(!Pending::is_animated_picture_file(&still));
+        assert!(!Pending::is_animated_picture_file(
+            &dir.path().join("gone.webp")
+        ));
+
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let target = app.stage(Pending::File(moving));
+        app.apply(Action::EditPicture(target), &ctx);
+        assert_eq!(app.picture_inspecting, None);
+        let target = app.stage(Pending::File(still));
+        app.apply(Action::EditPicture(target), &ctx);
+        assert_eq!(app.picture_inspecting, Some(target));
+    }
+
     #[test]
     fn gif_pages_append_retry_and_ignore_overtaken_searches() {
         let mut app = app();
@@ -14014,6 +14085,7 @@ mod tests {
                 texture: None,
             },
             preview: None,
+            animated: false,
         }];
         assert_eq!(app.draft_preview(chat).as_deref(), Some("Image"));
         app.open_chat(chat.into());
@@ -22519,6 +22591,7 @@ mod tests {
             id: 1,
             item: Pending::File("a.png".into()),
             preview: None,
+            animated: false,
         });
         rest_on(&mut app, "hi https://ex.com/a", 0.0);
         assert!(preview_fetches(&mut commands).is_empty());
@@ -22540,6 +22613,7 @@ mod tests {
             id: 1,
             item: Pending::File("a.png".into()),
             preview: None,
+            animated: false,
         });
         app.watch_link_preview(1.0);
         app.watch_link_preview(1.6);

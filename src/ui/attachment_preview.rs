@@ -36,11 +36,12 @@ fn file_name(item: &Pending) -> String {
     }
 }
 
-/// Only photos sent as photos may enter the cropper.
-fn editable(item: &Pending) -> bool {
-    match item {
+/// Only photos sent as photos may enter the editor, and only still ones:
+/// it writes a single frame, so a GIF or animated WebP would stop moving.
+fn editable(staged: &Staged) -> bool {
+    match &staged.item {
         Pending::Picture { .. } => true,
-        Pending::File(path) => Pending::is_picture_file(path),
+        Pending::File(path) => Pending::is_picture_file(path) && !staged.animated,
         Pending::Document(_) => false,
     }
 }
@@ -295,7 +296,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         return;
     };
     let target = item.id;
-    let can_edit = editable(&item.item);
+    let can_edit = editable(item);
     let name = file_name(&item.item);
     let mut edit = false;
     let mut close = false;
