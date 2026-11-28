@@ -10252,6 +10252,8 @@ impl App {
                         "Enter the phone number with its country code, using digits only",
                     );
                 } else {
+                    // The code shows on the login screen, which the dialog covers.
+                    self.dialog = None;
                     self.backend.send(Command::PairWithPhone(digits));
                 }
             }
@@ -13102,6 +13104,19 @@ mod tests {
     fn app() -> App {
         let root = std::env::temp_dir().join(format!("whatsvoid-app-{}", std::process::id()));
         App::headless(AppDirs::under(&root), Settings::default()).0
+    }
+
+    /// The code appears on the login screen behind the dialog, so asking for
+    /// one closes it; a number too short to send keeps it open to fix.
+    #[test]
+    fn asking_for_a_pair_code_uncovers_the_screen_it_appears_on() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.dialog = Some(Dialog::PairWithPhone);
+        app.apply(Action::PairWithPhone("12345".into()), &ctx);
+        assert_eq!(app.dialog, Some(Dialog::PairWithPhone));
+        app.apply(Action::PairWithPhone("15550001111".into()), &ctx);
+        assert_eq!(app.dialog, None);
     }
 
     #[test]

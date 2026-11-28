@@ -21,7 +21,7 @@ use whatsapp_rust::media::{
     image_message, video_message,
 };
 use whatsapp_rust::pair::NATIVE_CAMERA_DEEP_LINK_PREFIX;
-use whatsapp_rust::pair_code::PairCodeOptions;
+use whatsapp_rust::pair_code::{PairCodeOptions, PairError};
 use whatsapp_rust::prelude::{
     Bot, BotHandle, Client, Jid, MessageBuilderExt, MessageExt, MessageField, SendOptions, wa,
 };
@@ -826,6 +826,16 @@ fn registered_number(typed: &str, jid: &Jid, pn_jid: Option<&Jid>) -> String {
             jid.is_pn() && !jid.user.is_empty() && jid.user.bytes().all(|b| b.is_ascii_digit())
         })
         .map_or_else(|| typed.to_owned(), |jid| jid.user.to_string())
+}
+
+/// What a phone-number pairing request tells the worker, or `None` when a
+/// newer request took the flow over and its own answer is the one to show.
+fn pair_code_answer(result: Result<String, PairError>) -> Option<Result<String, String>> {
+    match result {
+        Ok(code) => Some(Ok(code)),
+        Err(error) if error.lost_the_flow_to_another_request() => None,
+        Err(error) => Some(Err(error.to_string())),
+    }
 }
 
 /// The device name shown in WhatsApp's Linked Devices list, with the
@@ -9012,14 +9022,18 @@ impl Worker {
                 self.set_status(status);
                 let commands = self.commands.clone();
                 tokio::spawn(async move {
+                    // A code still inside its validity window blocks a new one,
+                    // and the one on screen was just cleared: replace it.
+                    client.cancel_pair_code().await;
                     let result = client
                         .pair_with_code(PairCodeOptions {
                             phone_number: phone,
                             ..Default::default()
                         })
-                        .await
-                        .map_err(|error| error.to_string());
-                    let _ = commands.send(Command::PairCode { result });
+                        .await;
+                    if let Some(result) = pair_code_answer(result) {
+                        let _ = commands.send(Command::PairCode { result });
+                    }
                 });
             }
             Command::PairCode { result } => match result {
@@ -23756,6 +23770,26 @@ mod receipt_tests {
             .await;
         assert_eq!(worker.pairing_phone.as_deref(), None);
         assert!(matches!(commands.try_recv(), Ok(Command::Relink)));
+    }
+
+    /// A request a newer one took over stays silent, so it can neither toast
+    /// nor clear the newer request from the screen; real failures still report.
+    #[test]
+    fn only_the_newest_pair_code_request_answers() {
+        use whatsapp_rust::pair_code::PairCodeError;
+        assert_eq!(
+            pair_code_answer(Ok("FWAP1234".into())),
+            Some(Ok("FWAP1234".into()))
+        );
+        assert_eq!(pair_code_answer(Err(PairCodeError::Cancelled.into())), None);
+        let outstanding = PairCodeError::CodeAlreadyOutstanding {
+            remaining: Duration::from_secs(175),
+        };
+        assert_eq!(pair_code_answer(Err(outstanding.into())), None);
+        assert!(matches!(
+            pair_code_answer(Err(PairCodeError::PhoneNumberTooShort.into())),
+            Some(Err(_))
+        ));
     }
 
     #[test]
