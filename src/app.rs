@@ -8894,12 +8894,13 @@ impl App {
                 {
                     self.camera = None;
                     let [width, height] = frame.size;
-                    // Mirrored, as the viewfinder showed it. Camera frames
-                    // are opaque, so premultiplied is straight.
+                    // As the camera sees it, not as the mirrored viewfinder
+                    // showed it, so writing in the photo reads the right
+                    // way round, as phones save it. Camera frames are
+                    // opaque, so premultiplied is straight.
                     let rgba = frame
                         .pixels
-                        .chunks_exact(width)
-                        .flat_map(|row| row.iter().rev())
+                        .iter()
                         .flat_map(|pixel| pixel.to_array())
                         .collect();
                     let id = self.stage(Pending::Picture {
@@ -24296,8 +24297,8 @@ mod tests {
         }
     }
 
-    /// The camera's frame is staged as a photo, mirrored as the viewfinder
-    /// showed it, and the cropper opens on it.
+    /// The camera's frame is staged as a photo the right way round, not
+    /// mirrored as the viewfinder showed it, and the editor opens on it.
     #[test]
     fn a_photo_from_the_camera_is_staged_and_opens_the_cropper() {
         let ctx = egui::Context::default();
@@ -24318,7 +24319,7 @@ mod tests {
         assert!(matches!(
             &app.pending[0].item,
             Pending::Picture { width: 2, height: 1, rgba, .. }
-                if rgba[..] == [0, 0, 255, 255, 255, 0, 0, 255]
+                if rgba[..] == [255, 0, 0, 255, 0, 0, 255, 255]
         ));
         assert!(app.picture_edit.is_some(), "the cropper opens on the photo");
     }
