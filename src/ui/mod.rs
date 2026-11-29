@@ -7,6 +7,7 @@ pub mod call;
 pub mod calls;
 mod chat_export;
 pub mod chats;
+pub mod communities;
 pub mod conversation;
 pub mod dialogs;
 pub(crate) mod focus;
@@ -139,6 +140,7 @@ fn list_pane_only(app: &App) -> bool {
         Page::Chats => app.current_chat().is_none(),
         Page::Calls => app.current_chat().is_none() || !app.call_picked(),
         Page::Status => app.status_view.is_none(),
+        Page::Communities => app.current_chat().is_none() && app.selected_community.is_none(),
         Page::Settings | Page::Wallpaper => false,
     }
 }
@@ -200,6 +202,11 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
                     calls::show(app, ui);
                 }
                 Page::Status => status::show(app, ui),
+                Page::Communities if app.current_chat().is_some() => conversation::show(app, ui),
+                Page::Communities => {
+                    banner(app, ui);
+                    communities::show(app, ui);
+                }
                 Page::Wallpaper => settings::wallpaper_show(app, ui),
             }
         });
@@ -212,10 +219,11 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
 }
 
 /// Whether the list pane is shown whole: always while it holds a tab's own
-/// list (Calls, Status), which the rail's chat avatars cannot stand in for.
+/// list (Calls, Status, Communities), which the rail's chat avatars cannot
+/// stand in for.
 fn full_list(app: &App) -> bool {
     app.sidebar_mode() == SidebarDisplayMode::Expanded
-        || matches!(app.page, Page::Calls | Page::Status)
+        || matches!(app.page, Page::Calls | Page::Status | Page::Communities)
 }
 
 /// What a narrow window shows: the chat list, or what was opened from it.
@@ -329,8 +337,8 @@ pub(crate) fn narrow(ctx: &egui::Context) -> bool {
 
 fn central_background(app: &App) -> egui::Color32 {
     // The Calls tab shows the open chat beside its history, or its own pane.
-    let conversation =
-        app.page == Page::Chats || (app.page == Page::Calls && app.current_chat().is_some());
+    let conversation = app.page == Page::Chats
+        || (matches!(app.page, Page::Calls | Page::Communities) && app.current_chat().is_some());
     if conversation && app.palette.vibrant() {
         // The conversation paints its own translucent background.
         egui::Color32::TRANSPARENT

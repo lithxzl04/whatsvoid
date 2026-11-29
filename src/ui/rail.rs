@@ -65,6 +65,7 @@ pub enum Destination {
     Chats,
     Status,
     Calls,
+    Communities,
     Starred,
     Archived,
     Locked,
@@ -79,6 +80,7 @@ impl Destination {
             Self::Chats => chats && !app.show_archived && !app.locked_folder_open(),
             Self::Status => app.page == Page::Status,
             Self::Calls => app.page == Page::Calls,
+            Self::Communities => app.page == Page::Communities,
             Self::Starred => app.page == Page::Chats && app.show_starred,
             Self::Archived => chats && app.show_archived,
             Self::Locked => chats && app.locked_folder_open(),
@@ -128,6 +130,11 @@ impl Destination {
                     actions.push(Action::Open(Page::Calls));
                 }
             }
+            Self::Communities => {
+                if app.page != Page::Communities {
+                    actions.push(Action::Open(Page::Communities));
+                }
+            }
             Self::Starred => {
                 if app.page != Page::Chats {
                     actions.push(Action::Open(Page::Chats));
@@ -159,7 +166,12 @@ impl Destination {
 }
 
 /// The destinations at the rail's top, in order.
-const TOP: [Destination; 3] = [Destination::Chats, Destination::Status, Destination::Calls];
+const TOP: [Destination; 4] = [
+    Destination::Chats,
+    Destination::Status,
+    Destination::Calls,
+    Destination::Communities,
+];
 
 /// The rail as a fixed panel on the left, with the chats' avatars between
 /// its two groups. `hidden` says the chat list is hidden: the rail then
@@ -235,14 +247,27 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                     ui.painter().rect_filled(line, 0.0, palette.outline);
                     ui.add_space(GAP / 2.0);
                     let middle = (ui.available_height() - foot).max(MIN_AVATARS);
-                    ui.allocate_ui_with_layout(
-                        vec2(width, middle),
-                        egui::Layout::top_down(egui::Align::Center),
-                        |ui| {
-                            ui.spacing_mut().item_spacing.y = row_gap;
-                            super::chats::compact_list(app, ui);
-                        },
-                    );
+                    let strip = ui
+                        .allocate_ui_with_layout(
+                            vec2(width, middle),
+                            egui::Layout::top_down(egui::Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.y = row_gap;
+                                super::chats::compact_list(app, ui);
+                            },
+                        )
+                        .response
+                        .rect;
+                    // In a window too short for the whole rail the rail
+                    // scrolls too, but egui scrolls only the avatars' own
+                    // list to an avatar Tab reached: the rail brings their
+                    // strip into view itself.
+                    let frame = ui.ctx().cumulative_frame_nr();
+                    if ui.data(|data| data.get_temp::<u64>(super::chats::compact_focus_id()))
+                        == Some(frame)
+                    {
+                        ui.scroll_to_rect(strip, None);
+                    }
                 }
                 let rest = (ui.available_height() - foot).max(0.0);
                 ui.add_space(rest);
@@ -328,6 +353,22 @@ fn destination_button(
                 super::keys::label("Ctrl+Shift+2")
             ),
         ),
+        Destination::Communities => {
+            badge = app
+                .communities
+                .iter()
+                .map(|c| app.community_unread(c))
+                .sum::<usize>() as u32;
+            (
+                Icon::Users,
+                Stop::Communities,
+                format!(
+                    "{} ({})",
+                    gettext(app.locale, "Communities"),
+                    super::keys::label("Ctrl+Shift+3")
+                ),
+            )
+        }
         Destination::Starred => (
             Icon::Star,
             Stop::Starred,

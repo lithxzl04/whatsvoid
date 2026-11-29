@@ -321,7 +321,14 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             actions.push(Action::CloseChat);
         } else if app.page == Page::Status && app.status_view.is_some() {
             actions.push(Action::CloseStatus);
-        } else if matches!(app.page, Page::Settings | Page::Calls | Page::Status) {
+        } else if app.page == Page::Communities && app.open_chat.is_some() {
+            actions.push(Action::CloseChat);
+        } else if app.page == Page::Communities && app.selected_community.is_some() {
+            actions.push(Action::SelectCommunity(None));
+        } else if matches!(
+            app.page,
+            Page::Settings | Page::Calls | Page::Status | Page::Communities
+        ) {
             actions.push(Action::Open(Page::Chats));
         } else if search_focused || !app.search.is_empty() {
             if !app.search.is_empty() {
@@ -1064,7 +1071,9 @@ fn sticker_view_keys(app: &mut App, ctx: &egui::Context) {
 fn find_action(app: &App) -> Action {
     match app.page {
         Page::Settings => Action::FocusSettingsSearch,
-        Page::Chats | Page::Calls if app.open_chat.is_some() => Action::OpenChatSearch,
+        Page::Chats | Page::Calls | Page::Communities if app.open_chat.is_some() => {
+            Action::OpenChatSearch
+        }
         _ => Action::FocusSearch,
     }
 }
@@ -2501,7 +2510,6 @@ mod tests {
             shifted(&mut app, Key::Num3, Key::Num3).is_empty(),
             "Status is not a toggle"
         );
-        app.page = Page::Calls;
         assert_eq!(
             shifted(&mut app, Key::Exclamationmark, Key::Num1),
             [Action::Open(Page::Chats)]
