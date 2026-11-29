@@ -336,7 +336,9 @@ fn community_card(
                 subgroup_compact_row(app, ui, palette, community, announce, true, Some(stop));
             }
 
-            // Up to 3 most-recent joined subgroups (or matching search), excluding locked and left chats
+            // Every joined subgroup (or those matching the search), most recent first,
+            // excluding locked and left chats: the card is the community's place in
+            // the list, so none hides behind a "View all".
             let mut joined: Vec<&CommunitySubgroup> = community
                 .subgroups
                 .iter()
@@ -347,62 +349,9 @@ fn community_card(
             joined.sort_by_key(|sg| {
                 std::cmp::Reverse(visible_chat(app, &sg.id).map_or(0, |chat| chat.last_activity))
             });
-            for sg in joined.iter().take(3) {
+            for sg in &joined {
                 let stop = next_stop(stop_index, Stop::CommunityList);
                 subgroup_compact_row(app, ui, palette, community, sg, false, Some(stop));
-            }
-
-            // "View all" footer button
-            if visible_count > 0 {
-                ui.add_space(2.0);
-                let (view_rect, view_resp) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
-                let view_resp = view_resp.tab_stop(next_stop(stop_index, Stop::CommunityList));
-                theme::reveal_focus(&view_resp);
-                let view_label = format!("View all ({visible_count})");
-                view_resp.widget_info(|| {
-                    egui::WidgetInfo::labeled(
-                        egui::WidgetType::Button,
-                        ui.is_enabled(),
-                        format!("{view_label} in {}", community.name),
-                    )
-                });
-                if ui.is_rect_visible(view_rect) {
-                    if view_resp.hovered() || view_resp.has_focus() {
-                        ui.painter().rect_filled(
-                            view_rect,
-                            CornerRadius::same(6),
-                            palette.surface_hover,
-                        );
-                    }
-                    let galley = ui.painter().layout_no_wrap(
-                        view_label,
-                        theme::medium(12.0),
-                        palette.accent,
-                    );
-                    ui.painter().galley(
-                        pos2(
-                            view_rect.left() + 10.0,
-                            view_rect.center().y - galley.size().y / 2.0,
-                        ),
-                        galley,
-                        palette.accent,
-                    );
-                    let chev = Rect::from_center_size(
-                        pos2(view_rect.right() - 10.0, view_rect.center().y),
-                        Vec2::splat(13.0),
-                    );
-                    Icon::ChevronRight
-                        .image(palette.accent, 13.0)
-                        .paint_at(ui, chev);
-                }
-                if view_resp
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    app.actions
-                        .push(Action::OpenCommunity(community.id.clone()));
-                }
             }
         });
 }

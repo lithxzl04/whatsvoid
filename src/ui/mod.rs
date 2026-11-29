@@ -219,11 +219,13 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
 }
 
 /// Whether the list pane is shown whole: always while it holds a tab's own
-/// list (Calls, Status, Communities), which the rail's chat avatars cannot
-/// stand in for.
-fn full_list(app: &App) -> bool {
+/// list (Calls, Status), which the rail's chat avatars cannot stand in for.
+/// Communities only until a group is opened from it: the chat then takes the
+/// room the Chats tab gives one, list collapsed or not.
+pub(crate) fn full_list(app: &App) -> bool {
     app.sidebar_mode() == SidebarDisplayMode::Expanded
-        || matches!(app.page, Page::Calls | Page::Status | Page::Communities)
+        || matches!(app.page, Page::Calls | Page::Status)
+        || (app.page == Page::Communities && app.current_chat().is_none())
 }
 
 /// What a narrow window shows: the chat list, or what was opened from it.
@@ -1037,6 +1039,31 @@ fn window_chrome(app: &App, ui: &mut egui::Ui) {
 #[cfg(test)]
 mod idle_tests {
     use super::*;
+
+    /// The Communities tab shows its list whole until a group is opened
+    /// from it; the chat then gets the room the Chats tab gives it.
+    #[test]
+    fn a_chat_from_communities_takes_the_chats_tabs_room() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::headless(
+            crate::paths::AppDirs::under(root.path()),
+            crate::settings::Settings::default(),
+        )
+        .0;
+        let group = "group@g.us";
+        app.chats
+            .push(crate::model::Chat::new(group.into(), "Group".into()));
+        app.page = Page::Communities;
+        app.sidebar_visible = false;
+        assert!(full_list(&app), "the community list, whole");
+        app.open_chat = Some(group.into());
+        assert!(!full_list(&app), "a collapsed list stays collapsed");
+        app.sidebar_visible = true;
+        assert!(full_list(&app), "an expanded one stays expanded");
+        app.sidebar_visible = false;
+        app.page = Page::Calls;
+        assert!(full_list(&app), "Calls keeps its history beside the chat");
+    }
 
     #[test]
     fn settings_uses_panel_background_not_wallpaper_color() {

@@ -381,6 +381,12 @@ impl Account {
 
     /// Returns or requests a cached profile picture from this account.
     pub fn avatar(&mut self, id: &str) -> Option<PathBuf> {
+        if let Some(Some(path)) = self.avatars.get(id) {
+            return Some(path.clone());
+        }
+        if let Some(community) = self.announcements_community(id) {
+            return self.avatar(&community);
+        }
         if let Some(known) = self.avatars.get(id) {
             return known.clone();
         }
@@ -391,6 +397,18 @@ impl Account {
             });
         }
         None
+    }
+
+    /// The community whose picture a chat shows instead of its own: a
+    /// community's Announcements group has none, and the phone shows the
+    /// community's there.
+    pub fn announcements_community(&self, id: &str) -> Option<String> {
+        self.chats
+            .iter()
+            .find(|chat| chat.id == id)
+            .filter(|chat| chat.is_default_sub_group)
+            .and_then(|chat| chat.parent_group_jid.clone())
+            .filter(|community| community != id)
     }
 
     /// Our phone number, formatted, once WhatsApp has told us.

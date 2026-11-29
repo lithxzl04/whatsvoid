@@ -3703,6 +3703,13 @@ impl App {
 
     /// Returns or requests a full-size profile picture.
     pub fn avatar_full(&mut self, id: &str) -> Option<PathBuf> {
+        if let Some(Some(path)) = self.avatars_full.get(id) {
+            return Some(path.clone());
+        }
+        // An Announcements group shows its community's picture.
+        if let Some(community) = self.announcements_community(id) {
+            return self.avatar_full(&community);
+        }
         if let Some(known) = self.avatars_full.get(id) {
             return known.clone();
         }
@@ -13370,6 +13377,30 @@ mod tests {
         assert_eq!(app.dialog, Some(Dialog::PairWithPhone));
         app.apply(Action::PairWithPhone("15550001111".into()), &ctx);
         assert_eq!(app.dialog, None);
+    }
+
+    /// A community's Announcements group has no picture of its own and
+    /// shows the community's, in the list and in its info; one that has a
+    /// picture keeps it, and other groups are left alone.
+    #[test]
+    fn announcements_show_their_communitys_picture() {
+        let mut app = app();
+        let mut announcements = Chat::new("ann@g.us".into(), "Announcements".into());
+        announcements.is_default_sub_group = true;
+        announcements.parent_group_jid = Some("club@g.us".into());
+        let mut group = Chat::new("group@g.us".into(), "Group".into());
+        group.parent_group_jid = Some("club@g.us".into());
+        app.chats.extend([announcements, group]);
+        let picture = std::path::PathBuf::from("club.jpg");
+        app.adopt_avatar("club@g.us", picture.clone());
+        app.avatars_full
+            .insert("club@g.us".into(), Some(picture.clone()));
+        assert_eq!(app.avatar("ann@g.us"), Some(picture.clone()));
+        assert_eq!(app.avatar_full("ann@g.us"), Some(picture.clone()));
+        assert_eq!(app.avatar("group@g.us"), None, "a group shows its own");
+        let own = std::path::PathBuf::from("ann.jpg");
+        app.adopt_avatar("ann@g.us", own.clone());
+        assert_eq!(app.avatar("ann@g.us"), Some(own), "its own picture wins");
     }
 
     /// The editor writes one frame, so a GIF or animated WebP is never
