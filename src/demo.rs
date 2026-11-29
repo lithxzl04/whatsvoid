@@ -9732,6 +9732,127 @@ mod tests {
         );
     }
 
+    /// In the whole window, over an open chat and its message field, the
+    /// text being typed on a picture takes the keys, and Enter keeps it.
+    #[test]
+    fn the_whole_window_lets_the_picture_text_take_the_keys() {
+        let mut app = self::app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("picture-text"));
+        let size = egui::vec2(1180.0, 780.0);
+        let run = |app: &mut App, events: Vec<egui::Event>| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let ctx = ui.ctx().clone();
+                    app.background_frame(&ctx);
+                    app.frame_ui(ui);
+                },
+            );
+            output.textures_delta.clear();
+        };
+        for _ in 0..4 {
+            run(&mut app, Vec::new());
+        }
+        let typed = |app: &App| match app
+            .picture_edit
+            .as_ref()
+            .and_then(|edit| edit.typing.as_ref())
+            .map(|typing| &typing.mark)
+        {
+            Some(crate::model::Mark::Text { text, .. }) => Some(text.clone()),
+            _ => None,
+        };
+        run(&mut app, vec![egui::Event::Text("!".into())]);
+        assert_eq!(typed(&app).as_deref(), Some("Space walk!"));
+        run(
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        let edit = app.picture_edit.as_ref().expect("the editor stays open");
+        assert!(edit.typing.is_none());
+        assert!(matches!(
+            edit.marks.last(),
+            Some(crate::model::Mark::Text { text, .. }) if text == "Space walk!"
+        ));
+
+        // A click on the picture opens a field the keys reach at once.
+        let editor =
+            egui::LayerId::new(egui::Order::Foreground, crate::ui::image_editor::area_id());
+        let picture = ctx.viewport(|viewport| {
+            viewport
+                .prev_pass
+                .widgets
+                .get_layer(editor)
+                .find(|widget| widget.sense == egui::Sense::DRAG)
+                .map(|widget| widget.interact_rect)
+        });
+        let at = picture
+            .expect("the picture takes drags")
+            .lerp_inside(egui::vec2(0.5, 0.25));
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(&mut app, vec![egui::Event::PointerMoved(at)]);
+        run(&mut app, vec![button(true)]);
+        run(&mut app, vec![button(false)]);
+        assert_eq!(typed(&app).as_deref(), Some(""), "a field opens");
+        // The field takes focus in the first frame without a click, which
+        // the release's own repaint brings at once.
+        run(&mut app, Vec::new());
+        run(&mut app, vec![egui::Event::Text("Yo".into())]);
+        assert_eq!(typed(&app).as_deref(), Some("Yo"), "and takes the keys");
+
+        // A click elsewhere keeps that text and opens another field there.
+        // Clear of every demo text.
+        let elsewhere = picture.unwrap().lerp_inside(egui::vec2(0.85, 0.9));
+        let press = |pressed| egui::Event::PointerButton {
+            pos: elsewhere,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(&mut app, vec![egui::Event::PointerMoved(elsewhere)]);
+        run(&mut app, vec![press(true)]);
+        run(&mut app, vec![press(false)]);
+        run(&mut app, Vec::new());
+        run(&mut app, vec![egui::Event::Text("Hey".into())]);
+        assert_eq!(typed(&app).as_deref(), Some("Hey"));
+        assert!(matches!(
+            app.picture_edit.as_ref().unwrap().marks.last(),
+            Some(crate::model::Mark::Text { text, .. }) if text == "Yo"
+        ));
+
+        // A click on a text types into it, after its last letter.
+        let on_text = picture.unwrap().lerp_inside(egui::vec2(0.2, 0.09));
+        let press = |pressed| egui::Event::PointerButton {
+            pos: on_text,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(&mut app, vec![egui::Event::PointerMoved(on_text)]);
+        run(&mut app, vec![press(true)]);
+        run(&mut app, vec![press(false)]);
+        run(&mut app, Vec::new());
+        run(&mut app, vec![egui::Event::Text("?".into())]);
+        assert_eq!(typed(&app).as_deref(), Some("Hello from orbit?"));
+    }
+
     /// The editor's controls stay inside the window and clear of each other,
     /// from the smallest window WhatsVoid allows to a wide one, with the inks
     /// shown and without them.

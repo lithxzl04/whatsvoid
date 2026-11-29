@@ -377,8 +377,8 @@ fn draw(ui: &mut egui::Ui, edit: &mut PictureEdit, brush: Brush, place: Placemen
 const CLICK_SLOP: f32 = 4.0;
 
 /// With the text tool, a click types a text there or into the text under
-/// it, and a drag on a text moves it. While a text is being typed, a click
-/// elsewhere only keeps it. The text being typed is edited in place.
+/// it, and a drag on a text moves it. A click while a text is typed keeps
+/// it first. The text being typed is edited in place.
 fn text_tool(ui: &mut egui::Ui, edit: &mut PictureEdit, brush: Brush, place: Placement) {
     // `Sense::DRAG` alone is no Tab stop; a click is told from a drag by
     // how far the pointer went.
@@ -395,10 +395,9 @@ fn text_tool(ui: &mut egui::Ui, edit: &mut PictureEdit, brush: Brush, place: Pla
     if response.drag_started()
         && let Some(at) = ui.input(|input| input.pointer.press_origin())
     {
-        let was_typing = edit.typing.is_some();
         edit.finish_text();
         edit.grab_text(place.to_source(at));
-        ui.data_mut(|data| data.insert_temp(id, (at, was_typing)));
+        ui.data_mut(|data| data.insert_temp(id, at));
     }
     if response.dragged()
         && let Some(at) = response.interact_pointer_pos()
@@ -407,11 +406,10 @@ fn text_tool(ui: &mut egui::Ui, edit: &mut PictureEdit, brush: Brush, place: Pla
     }
     if response.drag_stopped() {
         edit.drop_text();
-        let pressed = ui.data_mut(|data| data.remove_temp::<(Pos2, bool)>(id));
+        let pressed = ui.data_mut(|data| data.remove_temp::<Pos2>(id));
         let now = ui.input(|input| input.pointer.latest_pos());
-        if let Some((at, was_typing)) = pressed
+        if let Some(at) = pressed
             && now.is_some_and(|now| now.distance(at) < CLICK_SLOP)
-            && !was_typing
         {
             edit.click_text(brush, place.to_source(at));
         }
@@ -456,12 +454,13 @@ fn typing_box(ui: &mut egui::Ui, edit: &mut PictureEdit, place: Placement) {
     };
     let pad = *size * picture_text::PADDING * scale;
     let start = corner + vec2(pad, pad);
-    // The field reaches the picture's right edge, so it does not wrap
-    // before there, and is as tall as the lines typed so far.
+    // The field is as wide as the text so far with room for a few more
+    // letters, so it neither wraps a line being typed nor covers the
+    // picture beside it, and as tall as the lines typed.
     let room = Rect::from_min_max(
         start,
         pos2(
-            place.picture.max.x.max(start.x + 40.0),
+            block.max.x - pad + *size * scale * 2.0,
             (block.max.y - pad).max(start.y + *size * scale),
         ),
     );
@@ -478,11 +477,29 @@ fn typing_box(ui: &mut egui::Ui, edit: &mut PictureEdit, place: Placement) {
             egui::Key::Enter,
         ));
     let response = ui.put(room, field);
-    // Focus moves into a text once, when typing in it starts, so the
-    // keys can still leave it for the editor's buttons.
-    if ui.data(|data| data.get_temp::<Point>(id)) != Some(*at) {
-        response.request_focus();
-        ui.data_mut(|data| data.insert_temp(id, *at));
+    // Focus moves into a text once, when typing in it starts, so the keys
+    // can still leave it for the editor's buttons. Not in a frame with a
+    // click, such as the one that opened the field: egui takes focus back
+    // from a widget the click was not over when anything reads its response
+    // that frame (the focus ring does), and a new field was over nothing.
+    let asked = ui.data(|data| data.get_temp::<Point>(id)) == Some(*at);
+    let clicking = ui.input(|input| input.pointer.any_click() || input.pointer.any_pressed());
+    if !asked {
+        if clicking {
+            ui.ctx().request_repaint();
+        } else {
+            // The caret starts after the last letter, whatever an earlier
+            // text left in the field's state.
+            let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::one(
+                    egui::text::CCursor::new(text.chars().count()),
+                )));
+            egui::TextEdit::store_state(ui.ctx(), id, state);
+            response.request_focus();
+            ui.data_mut(|data| data.insert_temp(id, *at));
+        }
     }
 }
 
@@ -1097,6 +1114,57 @@ mod tests {
 
     fn near(a: Point, b: Point) -> bool {
         (a[0] - b[0]).abs() < 0.01 && (a[1] - b[1]).abs() < 0.01
+    }
+
+    /// What the text being typed says, if one is.
+    fn typing(app: &App) -> Option<String> {
+        match &app.picture_edit.as_ref()?.typing.as_ref()?.mark {
+            Mark::Text { text, .. } => Some(text.clone()),
+            _ => None,
+        }
+    }
+
+    /// A click with the text tool opens a field that takes what is typed at
+    /// once, and a second click elsewhere opens another there.
+    #[test]
+    fn a_click_with_the_text_tool_types_where_it_lands() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::headless(
+            crate::paths::AppDirs::under(root.path()),
+            crate::settings::Settings::default(),
+        )
+        .0;
+        let edit = PictureEdit::new(
+            0,
+            PictureSource::File(std::path::PathBuf::from("photo.png")),
+            400,
+            200,
+        );
+        app.picture_edit = Some(edit.clone());
+        app.picture_brush.tool = PictureTool::Text;
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let picture = frame(&mut app, &ctx, Vec::new());
+        let place = Placement::new(picture, &edit);
+        // The release asks for one more frame, in which the field takes
+        // focus, as a window does at once.
+        let click = |app: &mut App, at: Pos2| {
+            frame(app, &ctx, vec![egui::Event::PointerMoved(at)]);
+            frame(app, &ctx, vec![button(at, true)]);
+            frame(app, &ctx, vec![button(at, false)]);
+            frame(app, &ctx, Vec::new());
+        };
+        click(&mut app, place.to_screen([100.0, 60.0]));
+        assert_eq!(typing(&app).as_deref(), Some(""), "a field opens");
+        frame(&mut app, &ctx, vec![egui::Event::Text("Hi".into())]);
+        assert_eq!(typing(&app).as_deref(), Some("Hi"), "and takes the keys");
+
+        click(&mut app, place.to_screen([300.0, 160.0]));
+        let edit = app.picture_edit.as_ref().unwrap();
+        assert_eq!(edit.marks.len(), 1, "the first text is kept");
+        assert_eq!(typing(&app).as_deref(), Some(""), "a second field opens");
+        frame(&mut app, &ctx, vec![egui::Event::Text("Yo".into())]);
+        assert_eq!(typing(&app).as_deref(), Some("Yo"));
     }
 
     /// A drag across a picture turned a quarter clockwise lands in the
