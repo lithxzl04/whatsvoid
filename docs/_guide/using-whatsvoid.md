@@ -998,8 +998,8 @@ the other chips, it does not narrow search or the archive. Click the active
 label chip again, or **All**, to see every chat.
 
 A thin rail runs down the left of the chat list: **Chats**, **Status**,
-**Calls** and **Communities** (`Ctrl+Shift+1`, `Ctrl+Shift+3` and
-`Ctrl+Shift+2` for the first three, Command on macOS) at the top;
+**Calls** and **Communities** (`Ctrl+Shift+1`, `Ctrl+Shift+3`,
+`Ctrl+Shift+2` and `Ctrl+Shift+4`, Command on macOS) at the top;
 **Starred**, **Archived** and **Locked** (while you have archived or locked
 chats), **Settings**, and your own picture (the account switcher) at the
 bottom. The one on screen is lit. The chat list's header keeps its title, **New
@@ -1010,7 +1010,7 @@ the button under **Calls** brings the full list back.
 
 ## Communities
 
-Open **Communities** from the left rail (`Ctrl+Shift+3`, or `Cmd+Shift+3` on
+Open **Communities** from the left rail (`Ctrl+Shift+4`, or `Cmd+Shift+4` on
 macOS) to browse the WhatsApp Communities you participate in, along with their
 **Announcements** group and linked subgroups. WhatsVoid syncs participating
 communities and their subgroups from WhatsApp on connect and caches them locally

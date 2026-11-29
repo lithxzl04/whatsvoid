@@ -85,6 +85,11 @@ use crate::privacy::{self, PrivacyChoice, PrivacyKind};
 const SYNC_QUIET: Duration = Duration::from_secs(20);
 /// Profile-picture cache lifetime.
 const AVATAR_FRESH: Duration = Duration::from_secs(24 * 60 * 60);
+/// How long a community refresh stands before a reconnect or a visit to the
+/// Communities tab asks WhatsApp again; the refresh button always asks.
+const COMMUNITIES_FRESH: Duration = Duration::from_secs(5 * 60);
+/// The pause between one community's subgroup query and the next.
+const COMMUNITY_PACE: Duration = Duration::from_millis(1500);
 /// Phone history-request timeout.
 const PHONE_PATIENCE: Duration = Duration::from_secs(30);
 /// Phone history-request batch size.
@@ -1050,6 +1055,7 @@ pub async fn run(
         archive_sequence: 0,
         account_session: 0,
         communities_refresh_generation: 0,
+        communities_refreshed: None,
         early_acks: HashMap::new(),
         pin_generation: HashMap::new(),
         withheld_pages: Vec::new(),
@@ -1668,6 +1674,9 @@ struct Worker {
     /// Bumped on every `refresh_communities` call so older snapshots cannot
     /// overwrite a newer refresh within the same account session.
     communities_refresh_generation: u64,
+    /// The account session and time of the last community refresh that
+    /// landed, which keeps reconnects and tab visits from asking again.
+    communities_refreshed: Option<(u64, Instant)>,
     /// Description notices must outlive metadata requested before they arrived.
     description_generation: HashMap<String, u64>,
     /// Superseded metadata operations cannot update the archive or retry queue.
@@ -2398,7 +2407,17 @@ impl Worker {
     }
 
     /// Fetches participating WhatsApp Communities and their linked subgroups.
-    fn refresh_communities(&mut self) {
+    /// Unless `forced`, a refresh that landed within `COMMUNITIES_FRESH` in
+    /// this account session stands, and the cached communities are shown.
+    fn refresh_communities(&mut self, forced: bool) {
+        if !forced
+            && self.communities_refreshed.is_some_and(|(session, at)| {
+                session == self.account_session && at.elapsed() < COMMUNITIES_FRESH
+            })
+        {
+            self.emit_communities();
+            return;
+        }
         let Some(client) = self.client.clone() else {
             self.emit(Event::CommunitiesRefreshFailed(
                 "Not connected to WhatsApp.".to_owned(),
@@ -2467,10 +2486,15 @@ impl Worker {
                 }
             }
 
-            for (community, subgroups_loaded) in &mut communities {
+            for (index, (community, subgroups_loaded)) in communities.iter_mut().enumerate() {
                 let Some(jid) = Self::jid_of(&community.id) else {
                     continue;
                 };
+                // One community's groups at a time, apart: a burst of group
+                // queries once met WhatsApp's rate limit.
+                if index > 0 {
+                    tokio::time::sleep(COMMUNITY_PACE).await;
+                }
                 match client.community().get_subgroups(&jid).await {
                     Ok(subgroups) => {
                         let mut mapped: Vec<crate::model::CommunitySubgroup> = subgroups
@@ -4441,7 +4465,7 @@ impl Worker {
                 self.set_status(LinkStatus::Connected);
                 self.fetch_blocklist();
                 self.retry_message_removals();
-                self.refresh_communities();
+                self.refresh_communities(false);
                 // A new connection may reach a phone that was away before.
                 self.older_warned.clear();
                 self.refresh_legacy_preferences();
@@ -9408,7 +9432,7 @@ impl Worker {
                 let saved = self.save_group_recipients(&chat, &id, &recipients);
                 let _ = stored.send(saved);
             }
-            Command::RefreshCommunities => self.refresh_communities(),
+            Command::RefreshCommunities { forced } => self.refresh_communities(forced),
             Command::GroupCommunityMeta {
                 chat,
                 request_generation,
@@ -9440,6 +9464,7 @@ impl Worker {
                 if let Err(error) = self.archive.save_communities(&communities) {
                     log::warn!("could not save communities: {error}");
                 }
+                self.communities_refreshed = Some((self.account_session, Instant::now()));
                 self.emit_chats();
             }
             Command::CommunitiesRefreshFailed {
@@ -9488,7 +9513,7 @@ impl Worker {
                         self.group_info_requested.remove(&subgroup);
                         self.query_group_info(&subgroup);
                         self.emit_chats();
-                        self.refresh_communities();
+                        self.refresh_communities(true);
                         self.emit(Event::SubgroupJoined {
                             community,
                             subgroup,
@@ -21051,6 +21076,7 @@ mod receipt_tests {
             archive_sequence: 0,
             account_session: 0,
             communities_refresh_generation: 0,
+            communities_refreshed: None,
             early_acks: HashMap::new(),
             pin_generation: HashMap::new(),
             withheld_pages: Vec::new(),
@@ -24064,6 +24090,49 @@ mod receipt_tests {
             .await;
         assert_eq!(worker.pairing_phone.as_deref(), None);
         assert!(matches!(commands.try_recv(), Ok(Command::Relink)));
+    }
+
+    /// A reconnect or a visit to the Communities tab soon after a refresh
+    /// shows the cached communities without asking WhatsApp again; the
+    /// refresh button asks anyway, and so does anything after a few minutes
+    /// or in another account session. (A test worker has no client, so a
+    /// refresh that asks reports that it could not.)
+    #[tokio::test]
+    async fn a_recent_community_refresh_stands_unless_forced() {
+        let (mut worker, events, _commands, _wa) = worker();
+        let drained = |events: &std::sync::mpsc::Receiver<Event>| {
+            let mut asked = false;
+            let mut cached = false;
+            while let Ok(event) = events.try_recv() {
+                asked |= matches!(event, Event::CommunitiesRefreshFailed(_));
+                cached |= matches!(event, Event::Communities(_));
+            }
+            (asked, cached)
+        };
+        drained(&events);
+        let session = worker.account_session;
+        worker.communities_refreshed = Some((session, Instant::now()));
+        worker
+            .handle_command(Command::RefreshCommunities { forced: false })
+            .await;
+        assert_eq!(drained(&events), (false, true), "the cache stands");
+        worker
+            .handle_command(Command::RefreshCommunities { forced: true })
+            .await;
+        assert_eq!(drained(&events), (true, false), "the button asks");
+        let long_ago = Instant::now()
+            .checked_sub(COMMUNITIES_FRESH + Duration::from_secs(1))
+            .unwrap();
+        for stale in [
+            (session, long_ago),
+            (session.wrapping_add(1), Instant::now()),
+        ] {
+            worker.communities_refreshed = Some(stale);
+            worker
+                .handle_command(Command::RefreshCommunities { forced: false })
+                .await;
+            assert_eq!(drained(&events), (true, false), "{stale:?} asks again");
+        }
     }
 
     /// A request a newer one took over stays silent, so it can neither toast

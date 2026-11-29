@@ -7824,7 +7824,8 @@ impl App {
                 if page == Page::Communities {
                     if self.page != Page::Communities && self.is_connected() {
                         self.communities_loading = true;
-                        self.backend.send(Command::RefreshCommunities);
+                        self.backend
+                            .send(Command::RefreshCommunities { forced: false });
                     }
                     self.show_starred = false;
                 }
@@ -9699,7 +9700,9 @@ impl App {
             Action::RefreshCommunities => {
                 if self.is_connected() {
                     self.communities_loading = true;
-                    self.backend.send(Command::RefreshCommunities);
+                    // The refresh button always asks WhatsApp.
+                    self.backend
+                        .send(Command::RefreshCommunities { forced: true });
                 }
             }
             Action::SelectCommunity(id) => {

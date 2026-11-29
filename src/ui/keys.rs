@@ -143,7 +143,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
                 Action::FocusMessages,
             );
         }
-        // The rail's Chats, Calls and Status, by the digit's place on the keyboard:
+        // The rail's Chats, Calls, Status and Communities, by the digit's place on the keyboard:
         // with Shift held, layouts report the digits as their symbols.
         // Ctrl+1..9 without Shift open chats by their place in the list.
         if app.is_linked() {
@@ -152,6 +152,8 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
                 Some(2) => actions.extend(super::rail::Destination::Calls.actions(app)),
                 // Calls kept 2 when Status came between them in the rail.
                 Some(3) => actions.extend(super::rail::Destination::Status.actions(app)),
+                // Communities came after Status, which already had 3.
+                Some(4) => actions.extend(super::rail::Destination::Communities.actions(app)),
                 _ => {}
             }
         }
@@ -623,8 +625,8 @@ fn take_chat_number(input: &mut egui::InputState) -> Option<usize> {
     number
 }
 
-/// Takes Ctrl+Shift+1, 2 or 3 (Cmd on macOS), the rail's Chats, Calls and
-/// Status, and says which. It goes by the key's place on the keyboard: with
+/// Takes Ctrl+Shift+1, 2, 3 or 4 (Cmd on macOS), the rail's Chats, Calls,
+/// Status and Communities, and says which. It goes by the key's place on the keyboard: with
 /// Shift held, each layout reports the digit as a symbol of its own.
 fn take_destination(input: &mut egui::InputState) -> Option<u8> {
     let mut destination = None;
@@ -643,6 +645,7 @@ fn take_destination(input: &mut egui::InputState) -> Option<u8> {
                 Key::Num1 => Some(1),
                 Key::Num2 => Some(2),
                 Key::Num3 => Some(3),
+                Key::Num4 => Some(4),
                 _ => None,
             };
             return destination.is_none();
@@ -1165,6 +1168,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+Shift+1", "Chats"),
     ("Ctrl+Shift+2", "Calls"),
     ("Ctrl+Shift+3", "Status"),
+    ("Ctrl+Shift+4", "Communities"),
     ("↑", "Edit the previous message (when the input is empty)"),
     ("Enter", "Send (Shift+Enter for a new line)"),
     (
@@ -2509,6 +2513,16 @@ mod tests {
         assert!(
             shifted(&mut app, Key::Num3, Key::Num3).is_empty(),
             "Status is not a toggle"
+        );
+        // US layouts report Shift+4 as "$", which egui has no key for.
+        assert_eq!(
+            shifted(&mut app, Key::Num4, Key::Num4),
+            [Action::Open(Page::Communities)]
+        );
+        app.page = Page::Communities;
+        assert!(
+            shifted(&mut app, Key::Num4, Key::Num4).is_empty(),
+            "Communities is not a toggle"
         );
         assert_eq!(
             shifted(&mut app, Key::Exclamationmark, Key::Num1),

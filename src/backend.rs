@@ -1218,7 +1218,11 @@ pub enum Command {
         settings_generation: u64,
     },
     /// Refreshes WhatsApp Communities and their linked subgroups from WhatsApp.
-    RefreshCommunities,
+    /// Unless `forced`, a refresh within `COMMUNITIES_FRESH` of the last one
+    /// that landed shows the cached communities instead of asking again.
+    RefreshCommunities {
+        forced: bool,
+    },
     /// Internal community hierarchy metadata learned from `fetch_metadata`.
     GroupCommunityMeta {
         chat: ChatId,

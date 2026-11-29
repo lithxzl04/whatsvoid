@@ -4234,6 +4234,59 @@ pub(crate) mod tests {
         );
     }
 
+    /// An archive written before Communities, Status data and all, gains
+    /// the community tables and columns when it opens, keeps what it held,
+    /// and stores a community at once.
+    #[test]
+    fn an_archive_from_before_communities_gains_them_and_keeps_its_data() {
+        use crate::model::{CommunityInfo, CommunitySubgroup};
+        let connection = Archive::prepare(Connection::open_in_memory().unwrap())
+            .unwrap()
+            .connection;
+        connection
+            .execute_batch(
+                "INSERT INTO chats (id, name, kind) VALUES ('1@s.whatsapp.net', 'A', 'direct');
+                 INSERT INTO status_mutes (id, muted, at) VALUES ('2@s.whatsapp.net', 1, 5);
+                 DROP TABLE community_subgroups;
+                 DROP TABLE communities;
+                 ALTER TABLE chats DROP COLUMN parent_group_jid;
+                 ALTER TABLE chats DROP COLUMN is_parent_group;
+                 ALTER TABLE chats DROP COLUMN is_default_sub_group;",
+            )
+            .expect("the layout before Communities");
+        let archive = Archive::prepare(connection).expect("migrates");
+        assert_eq!(archive.chats().unwrap().len(), 1, "the chat is kept");
+        let muted: i64 = archive
+            .connection
+            .query_row(
+                "SELECT muted FROM status_mutes WHERE id = '2@s.whatsapp.net'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(muted, 1, "Status data is kept");
+        let community = CommunityInfo {
+            id: "100@g.us".into(),
+            name: "Club".into(),
+            description: None,
+            participant_count: Some(3),
+            subgroups: vec![CommunitySubgroup {
+                id: "101@g.us".into(),
+                name: "Announcements".into(),
+                participant_count: None,
+                is_default_sub_group: true,
+                is_general_chat: false,
+                is_hidden_group: false,
+            }],
+        };
+        archive.save_communities(&[(community, true)]).unwrap();
+        assert!(archive.is_community("100@g.us"));
+        let stored = archive.communities().unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].subgroups.len(), 1);
+        assert!(stored[0].subgroups[0].is_default_sub_group);
+    }
+
     #[test]
     fn a_favorite_mark_survives_a_chat_update() {
         let archive = Archive::in_memory().expect("opens");
