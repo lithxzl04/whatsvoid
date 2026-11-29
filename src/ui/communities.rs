@@ -245,8 +245,10 @@ fn community_card(
             ui.spacing_mut().item_spacing.y = 2.0;
 
             // Community header row
-            let (header_rect, header_resp) =
-                ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
+            let (header_rect, header_resp) = ui.allocate_exact_size(
+                vec2(ui.available_width(), theme::ROW_HEIGHT),
+                Sense::click(),
+            );
             let header_resp = header_resp.tab_stop(next_stop(stop_index, Stop::CommunityList));
             theme::reveal_focus(&header_resp);
             header_resp.widget_info(|| {
@@ -266,8 +268,8 @@ fn community_card(
                     );
                 }
                 let avatar_rect = Rect::from_center_size(
-                    pos2(header_rect.left() + 24.0, header_rect.center().y),
-                    Vec2::splat(36.0),
+                    pos2(header_rect.left() + 38.0, header_rect.center().y),
+                    Vec2::splat(48.0),
                 );
                 let picture = app.avatar(&community.id);
                 widgets::paint_avatar(
@@ -278,19 +280,19 @@ fn community_card(
                     &community.id,
                     picture.as_deref(),
                 );
-                let text_left = header_rect.left() + 50.0;
+                let text_left = header_rect.left() + 76.0;
                 let unread = app.community_unread(community);
                 let right_reserve = if unread > 0 { 28.0 } else { 18.0 };
                 let text_width = (header_rect.right() - text_left - right_reserve).max(40.0);
                 let title = widgets::line(
                     ui,
                     &community.name,
-                    theme::semibold(13.5),
+                    theme::semibold(14.5),
                     palette.text,
                     text_width,
                     1,
                 );
-                title.paint(ui, pos2(text_left, header_rect.top() + 7.0), palette.text);
+                title.paint(ui, pos2(text_left, header_rect.top() + 14.0), palette.text);
 
                 let meta = match (visible_count, community.participant_count) {
                     (g, Some(m)) if g > 0 => format!("{g} groups · {m} members"),
@@ -299,8 +301,8 @@ fn community_card(
                     _ => "Community".to_owned(),
                 };
                 let meta_line =
-                    widgets::line(ui, &meta, theme::regular(11.5), palette.dim, text_width, 1);
-                meta_line.paint(ui, pos2(text_left, header_rect.top() + 26.0), palette.dim);
+                    widgets::line(ui, &meta, theme::regular(13.0), palette.dim, text_width, 1);
+                meta_line.paint(ui, pos2(text_left, header_rect.top() + 38.0), palette.dim);
 
                 if unread > 0 {
                     widgets::unread_indicator(
@@ -370,7 +372,12 @@ fn subgroup_compact_row(
     }
     let active = app.open_chat.as_deref() == Some(sg.id.as_str());
     let chat = visible_chat(app, &sg.id).filter(|c| !c.left).cloned();
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+    // The chat list's row size, avatar and fonts, so a group reads the same
+    // here as in Chats.
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(ui.available_width(), theme::ROW_HEIGHT),
+        Sense::click(),
+    );
     let resp = if let Some(stop) = stop {
         resp.tab_stop(stop)
     } else {
@@ -399,20 +406,20 @@ fn subgroup_compact_row(
                 .rect_filled(rect, CornerRadius::same(8), palette.surface_hover);
         }
 
-        let icon_center = pos2(rect.left() + 24.0, rect.center().y);
+        let icon_center = pos2(rect.left() + 38.0, rect.center().y);
         if is_announcements {
-            let badge_rect = Rect::from_center_size(icon_center, Vec2::splat(32.0));
+            let badge_rect = Rect::from_center_size(icon_center, Vec2::splat(48.0));
             ui.painter().rect_filled(
                 badge_rect,
-                CornerRadius::same(8),
+                CornerRadius::same(12),
                 ANNOUNCEMENTS_COLOR.gamma_multiply(0.20),
             );
-            let inner = Rect::from_center_size(icon_center, Vec2::splat(16.0));
+            let inner = Rect::from_center_size(icon_center, Vec2::splat(22.0));
             Icon::Bell
-                .image(ANNOUNCEMENTS_COLOR, 16.0)
+                .image(ANNOUNCEMENTS_COLOR, 22.0)
                 .paint_at(ui, inner);
         } else {
-            let avatar_rect = Rect::from_center_size(icon_center, Vec2::splat(32.0));
+            let avatar_rect = Rect::from_center_size(icon_center, Vec2::splat(48.0));
             let picture = app.avatar(&sg.id);
             widgets::paint_avatar(
                 ui,
@@ -424,8 +431,8 @@ fn subgroup_compact_row(
             );
         }
 
-        let left = rect.left() + 48.0;
-        let right = rect.right() - 8.0;
+        let left = rect.left() + 76.0;
+        let right = rect.right() - 12.0;
 
         let stamp = chat
             .as_ref()
@@ -436,10 +443,10 @@ fn subgroup_compact_row(
         let stamp_color = if unread { palette.accent } else { palette.dim };
         let stamp_galley = ui
             .painter()
-            .layout_no_wrap(stamp, theme::regular(11.0), stamp_color);
+            .layout_no_wrap(stamp, theme::regular(11.5), stamp_color);
         if !stamp_galley.is_empty() {
             ui.painter().galley(
-                pos2(right - stamp_galley.size().x, rect.top() + 7.0),
+                pos2(right - stamp_galley.size().x, rect.top() + 15.0),
                 stamp_galley.clone(),
                 stamp_color,
             );
@@ -447,12 +454,12 @@ fn subgroup_compact_row(
 
         let title_width = (right - stamp_galley.size().x - 6.0 - left).max(40.0);
         let title_font = if unread {
-            theme::semibold(13.0)
+            theme::semibold(14.5)
         } else {
-            theme::medium(13.0)
+            theme::medium(14.5)
         };
         let title_line = widgets::line(ui, title_text, title_font, palette.text, title_width, 1);
-        title_line.paint(ui, pos2(left, rect.top() + 6.0), palette.text);
+        title_line.paint(ui, pos2(left, rect.top() + 14.0), palette.text);
 
         let mut badge_right = right;
         if let Some(chat_ref) = &chat
@@ -461,7 +468,7 @@ fn subgroup_compact_row(
             let width = widgets::unread_indicator(
                 ui,
                 palette,
-                pos2(badge_right - 10.0, rect.top() + 31.0),
+                pos2(badge_right - 10.0, rect.top() + 46.0),
                 chat_ref.unread,
                 chat_ref.marked_unread,
                 chat_ref.muted(crate::util::now()),
@@ -492,12 +499,12 @@ fn subgroup_compact_row(
             let preview_line = widgets::line(
                 ui,
                 &preview_text,
-                theme::regular(11.5),
+                theme::regular(13.0),
                 preview_color,
                 (badge_right - left).max(20.0),
                 1,
             );
-            preview_line.paint(ui, pos2(left, rect.top() + 24.0), preview_color);
+            preview_line.paint(ui, pos2(left, rect.top() + 38.0), preview_color);
         }
     }
 
@@ -741,19 +748,10 @@ fn unjoined_subgroup_row(
     let joining = app.joining_subgroups.contains(&sg.id);
     ui.horizontal(|ui| {
         let picture = app.avatar(&sg.id);
-        widgets::avatar(ui, palette, &sg.name, &sg.id, 34.0, picture.as_deref());
-        ui.add_space(6.0);
-        ui.vertical(|ui| {
-            theme::text(ui, &sg.name, theme::medium(13.5), palette.text);
-            if let Some(count) = sg.participant_count {
-                theme::text(
-                    ui,
-                    format!("{count} members"),
-                    theme::regular(11.5),
-                    palette.dim,
-                );
-            }
-        });
+        widgets::avatar(ui, palette, &sg.name, &sg.id, 48.0, picture.as_deref());
+        ui.add_space(12.0);
+        // The button first, from the right, so the name is cut to the room
+        // left beside it instead of running under it.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let button = theme::pill_button(
                 ui,
@@ -780,6 +778,20 @@ fn unjoined_subgroup_row(
                     subgroup: sg.id.clone(),
                 });
             }
+            ui.add_space(8.0);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.vertical(|ui| {
+                    theme::text(ui, &sg.name, theme::medium(14.5), palette.text);
+                    if let Some(count) = sg.participant_count {
+                        theme::text(
+                            ui,
+                            format!("{count} members"),
+                            theme::regular(13.0),
+                            palette.dim,
+                        );
+                    }
+                });
+            });
         });
     });
 }
