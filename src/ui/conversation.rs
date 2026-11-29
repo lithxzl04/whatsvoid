@@ -11975,7 +11975,8 @@ fn selection_bar(app: &mut App, ui: &mut egui::Ui, chat: &str, selected: &[Strin
 
 /// The file name to suggest when saving an attachment: the sender's name for
 /// documents, the cached file's name otherwise. Path separators are dropped so
-/// a crafted name cannot point the dialog somewhere else.
+/// a crafted name cannot point the dialog somewhere else, and invisible
+/// controls so it cannot disguise its extension.
 fn attachment_name(content: &Content, path: &Path) -> String {
     let name = match content {
         Content::Document { file_name, .. } if !file_name.trim().is_empty() => file_name.clone(),
@@ -11984,7 +11985,7 @@ fn attachment_name(content: &Content, path: &Path) -> String {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| "attachment".to_owned()),
     };
-    name.replace(['/', '\\'], "_")
+    crate::safety::plain_file_name(&name).replace(['/', '\\'], "_")
 }
 
 /// Whether a conversation has visible content. Used by tests.
@@ -12353,6 +12354,10 @@ mod tests {
         assert_eq!(
             attachment_name(&document("../../.bashrc"), cached),
             ".._.._.bashrc"
+        );
+        assert_eq!(
+            attachment_name(&document("invoice\u{202E}fdp.scr"), cached),
+            "invoice_fdp.scr"
         );
         assert_eq!(attachment_name(&document("  "), cached), "abc123.pdf");
     }
