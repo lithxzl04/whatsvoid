@@ -1,7 +1,5 @@
 //! Desktop entry point.
 
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
 use whatsvoid::{app, backend, paths, settings, single_instance};
 
 use clap::Parser;
@@ -71,15 +69,10 @@ struct Cli {
     #[arg(long, requires = "demo_tour_frames", value_name = "FPS", value_parser = clap::value_parser!(u32).range(1..=120))]
     demo_fps: Option<u32>,
 
-    /// Preview macOS content layout on another platform (demo only).
-    #[cfg(feature = "demo")]
-    #[arg(long, requires = "demo")]
-    demo_macos: bool,
-
     /// Draw WhatsVoid's own title bar and window buttons, as Settings >
-    /// Appearance > Custom title bar does, on Windows and Linux (demo only).
+    /// Appearance > Custom title bar does, on Linux (demo only).
     #[cfg(feature = "demo")]
-    #[arg(long, conflicts_with = "demo_macos")]
+    #[arg(long)]
     demo_titlebar: bool,
 
     /// Demo view: `chat`, `phone-menu`, `empty`, `settings`, `login`,
@@ -189,15 +182,7 @@ impl Drop for RemoveOnDrop {
 }
 
 fn main() -> eframe::Result<()> {
-    let result = run();
-    // A Windows release has no console, so an error that ends the start
-    // would otherwise leave the reader nothing to see (#349). `run` has
-    // already released the single-instance lock.
-    #[cfg(windows)]
-    if let Err(error) = &result {
-        startup_failure_dialog(error);
-    }
-    result
+    run()
 }
 
 fn run() -> eframe::Result<()> {
@@ -336,20 +321,14 @@ fn run() -> eframe::Result<()> {
         icon: Some("whatsvoid".into()),
     });
     let settings = settings::Settings::load(&dirs.settings_file());
-    // The drawn title bar (Windows and Linux): GNOME's button layout and
-    // icons, read once, and the choice every window is made with.
+    // The drawn title bar (Linux): GNOME's button layout and icons, read
+    // once, and the choice every window is made with.
     fastframe_titlebar::init();
     #[cfg(feature = "demo")]
     let custom_titlebar = settings.custom_titlebar || cli.demo_titlebar;
     #[cfg(not(feature = "demo"))]
     let custom_titlebar = settings.custom_titlebar;
     fastframe_titlebar::set_enabled(custom_titlebar);
-    // A Cargo build has no application bundle to supply its Dock icon.
-    #[cfg(target_os = "macos")]
-    if let Err(error) = fastframe_dock::set_icon(include_bytes!("../packaging/macos/icon-1024.png"))
-    {
-        log::warn!("could not set the Dock icon: {error}");
-    }
     let demo_persistence = demo.then(|| dirs.state.join("window.ron"));
 
     #[allow(unused_mut)]
@@ -477,21 +456,14 @@ fn run() -> eframe::Result<()> {
                     );
                     // Registered here rather than in `attach`, which headless
                     // tests call too: they must never start a browser.
-                    #[cfg(all(unix, not(target_os = "macos")))]
                     cc.egui_ctx
                         .add_plugin(whatsvoid::opener::DetachedLinks::default());
-                    #[cfg(feature = "demo")]
-                    if cli.demo_macos {
-                        whatsvoid::theme::preview_macos(&cc.egui_ctx);
-                    }
                     Ok(Box::new(Shell {
                         app,
                         window_recovery_checked: false,
                         stalls: Default::default(),
                         transparent,
                         update_receipt: receipt,
-                        #[cfg(target_os = "windows")]
-                        taskbar: Default::default(),
                         #[cfg(feature = "demo")]
                         shot,
                         #[cfg(feature = "demo")]
@@ -508,20 +480,8 @@ fn run() -> eframe::Result<()> {
     Ok(())
 }
 
-/// Whether eframe stopped because the graphics driver gave it no usable
-/// OpenGL: no pixel format, no context of any version it asks for, or a
-/// context the renderer cannot use.
-#[cfg(windows)]
-fn is_graphics_failure(error: &eframe::Error) -> bool {
-    matches!(
-        error,
-        eframe::Error::Glutin(_) | eframe::Error::NoGlutinConfigs(..) | eframe::Error::OpenGL(_)
-    )
-}
-
-/// The text of the dialog shown when WhatsVoid cannot start, kept apart from
-/// the dialog so it is tested on every platform.
-#[cfg(any(windows, test))]
+/// The text shown when WhatsVoid cannot start.
+#[cfg(test)]
 fn startup_failure_text(graphics: bool, details: &str, log: &std::path::Path) -> String {
     let summary = if graphics {
         "WhatsVoid could not start because the graphics driver does not offer \
@@ -537,33 +497,6 @@ fn startup_failure_text(graphics: bool, details: &str, log: &std::path::Path) ->
         "{summary}\n\nDetails: {details}\n\nThe log may say more: {}",
         log.display()
     )
-}
-
-/// Explains a failed start in a message box, the only thing a release
-/// without a console can show before its window exists.
-#[cfg(windows)]
-fn startup_failure_dialog(error: &eframe::Error) {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW,
-    };
-    use windows::core::PCWSTR;
-
-    let text = startup_failure_text(
-        is_graphics_failure(error),
-        &error.to_string(),
-        &paths::AppDirs::discover().log_file(),
-    );
-    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (text, caption) = (wide(&text), wide("WhatsVoid"));
-    // SAFETY: both strings are NUL-terminated and outlive the call.
-    unsafe {
-        MessageBoxW(
-            None,
-            PCWSTR(text.as_ptr()),
-            PCWSTR(caption.as_ptr()),
-            MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
-        );
-    }
 }
 
 /// Summarises the WhatsApp library's lines, which can quote protocol
@@ -625,9 +558,9 @@ fn native_options(
         geometry.apply(viewport)
     };
     let viewport = viewport
-        // Keep the floor small enough that Windows can still snap the window
-        // into narrow Aero Snap and LG Screen Split zones (a 2560 px ultrawide
-        // split four ways is about 640 px wide, which a 720 px minimum blocks).
+        // Keep the floor small enough for narrow tiling and split-screen
+        // zones (a 2560 px ultrawide split four ways is about 640 px wide,
+        // which a 720 px minimum blocks).
         .with_min_inner_size([400.0, 300.0])
         .with_icon(app_icon())
         // macOS uses a full-size content view under the traffic lights.
@@ -637,7 +570,7 @@ fn native_options(
         .with_transparent(transparent)
         .with_titlebar_shown(false)
         .with_title_shown(false)
-        // Windows and Linux: no frame when WhatsVoid draws its own title bar.
+        // Linux: no frame when WhatsVoid draws its own title bar.
         // Fixed for the window's life; a new choice replaces the window.
         .with_decorations(!fastframe_titlebar::enabled());
     eframe::NativeOptions {
@@ -663,9 +596,6 @@ struct Shell {
     transparent: bool,
     update_receipt: Option<fastframe_update::Receipt>,
     app: fastframe_shell::Held<app::App>,
-    /// This window's unread overlay on its taskbar button.
-    #[cfg(target_os = "windows")]
-    taskbar: whatsvoid::notify::Taskbar,
     #[cfg(feature = "demo")]
     shot: Option<Shot>,
     #[cfg(feature = "demo")]
@@ -786,22 +716,9 @@ impl Shell {
         }
         app.background_frame(ctx);
         app.window_logic(ctx);
-        #[cfg(target_os = "windows")]
-        if let (Some(window), Some(count)) = (frame.winit_window(), app.taskbar_badge_count())
-            && let Some(at) = self.taskbar.show(
-                window,
-                count,
-                &whatsvoid::notify::badge_description(count, app.locale),
-            )
-        {
-            ctx.request_repaint_after(at.saturating_duration_since(std::time::Instant::now()));
-        }
-        // The chat header is 60 points and zooms; the linking screen keeps
-        // AppKit's own 28-point strip.
-        // Over the rail alone the lights have a 32-point strip of their own.
-        let title_bar = if whatsvoid::ui::macos_title_strip(app, ctx) {
-            whatsvoid::ui::title_strip_height(ctx)
-        } else if app.is_linked() && !app.app_lock.is_locked() {
+        // The chat header is 60 points and zooms; the linking screen keeps a
+        // 28-point strip.
+        let title_bar = if app.is_linked() && !app.app_lock.is_locked() {
             whatsvoid::ui::appkit_bar_height(whatsvoid::theme::TOP_BAR_HEIGHT, ctx.zoom_factor())
         } else {
             28.0 / ctx.zoom_factor()
@@ -830,8 +747,6 @@ impl Shell {
             egui::Popup::open_id(ui.ctx(), whatsvoid::demo::phone_menu_popup_id());
         }
         app.frame_ui(ui);
-        #[cfg(target_os = "macos")]
-        app.match_window_transparency(ui.ctx(), self.transparent);
         let startups: Vec<_> = app
             .accounts
             .iter_mut()
@@ -863,20 +778,11 @@ impl Shell {
 }
 
 fn app_icon() -> egui::IconData {
-    #[cfg(target_os = "macos")]
-    {
-        // Fastframe sets an unbundled process's Dock icon once. A viewport
-        // icon would overwrite the packaged bundle's image on every reopen.
-        egui::IconData::default()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        const SIZE: usize = 128;
-        egui::IconData {
-            rgba: whatsvoid::util::app_icon_rgba(SIZE),
-            width: SIZE as u32,
-            height: SIZE as u32,
-        }
+    const SIZE: usize = 128;
+    egui::IconData {
+        rgba: whatsvoid::util::app_icon_rgba(SIZE),
+        width: SIZE as u32,
+        height: SIZE as u32,
     }
 }
 

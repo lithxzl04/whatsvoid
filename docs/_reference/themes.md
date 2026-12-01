@@ -8,11 +8,7 @@ nav_order: 5
 
 A theme is a small JSON file in the `themes` folder beside `settings.json`:
 
-| Platform | Themes folder |
-| --- | --- |
-| Linux | `~/.config/whatsvoid/themes/` |
-| macOS | `~/Library/Application Support/me.paolino.whatsvoid/themes/` |
-| Windows | `%APPDATA%\paolino\whatsvoid\config\themes\` |
+Themes live in `~/.config/whatsvoid/themes/`.
 
 The quickest way there is **Settings → Appearance → Open themes folder**,
 which creates the folder if needed. Each file shows up in the Theme picker
@@ -77,9 +73,10 @@ When a theme sets some colours but not the chat ones, WhatsVoid works them out:
 
 ## Trying it out
 
-On Linux, WhatsVoid notices a new or changed file by itself. On macOS and
-Windows, run `whatsvoid reload-themes` after saving; it refreshes the list and
-the selected theme without restarting, and never opens a stopped app.
+WhatsVoid notices a new or changed file by itself. If your file system does
+not report changes, run `whatsvoid reload-themes` after saving; it refreshes
+the list and the selected theme without restarting, and never opens a stopped
+app.
 
 A file with a mistake is skipped, and its reason is in the log. WhatsVoid keeps
 the last palette that worked, so a broken or deleted file never resets your

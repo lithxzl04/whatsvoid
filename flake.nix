@@ -22,8 +22,6 @@
       systems = [
         "aarch64-linux"
         "x86_64-linux"
-        # Nixpkgs unstable no longer supports x86_64-darwin.
-        "aarch64-darwin"
       ];
       forAllSystems =
         f:
@@ -55,7 +53,6 @@
                   cmake
                   perl
                 ]
-                # On macOS the app links the system frameworks instead.
                 ++ lib.optionals isLinux [
                   alsa-lib
                   pipewire
@@ -94,7 +91,7 @@
       packages = forAllSystems (
         pkgs:
         let
-          inherit (pkgs.stdenv.hostPlatform) isLinux isDarwin;
+          inherit (pkgs.stdenv.hostPlatform) isLinux;
           toolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
           rustPlatform = pkgs.makeRustPlatform {
             cargo = toolchain;
@@ -137,13 +134,7 @@
               ++ lib.optionals isLinux [
                 removeReferencesTo
                 rustPlatform.bindgenHook
-              ]
-              # Sandboxed stand-ins for iconutil and codesign in bundle.sh.
-              ++ lib.optionals isDarwin [
-                icnsify
-                rcodesign
               ];
-            # On macOS the app links the system frameworks instead.
             buildInputs = pkgs.lib.optionals isLinux (
               with pkgs;
               [
@@ -181,58 +172,31 @@
             # reference survives.
             disallowedReferences = pkgs.lib.optionals isLinux [ pkgs.stdenv.cc ];
 
-            postFixup =
-              # The GUI dlopens its Wayland, X11 and GL libraries at run time.
-              pkgs.lib.optionalString isLinux ''
-                find $out/bin -type f -exec remove-references-to -t ${pkgs.stdenv.cc} {} +
-                wrapProgram $out/bin/whatsvoid \
-                  --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs} \
-                  --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.ffmpeg-headless ]}
-              ''
-              # Sign after the strip hook, which would invalidate the signature.
-              # The entitlement allows microphone access for voice messages.
-              + pkgs.lib.optionalString isDarwin ''
-                rcodesign sign \
-                  --entitlements-xml-file packaging/macos/entitlements.plist \
-                  $out/Applications/WhatsVoid.app
-              '';
+            # The GUI dlopens its Wayland, X11 and GL libraries at run time.
+            postFixup = pkgs.lib.optionalString isLinux ''
+              find $out/bin -type f -exec remove-references-to -t ${pkgs.stdenv.cc} {} +
+              wrapProgram $out/bin/whatsvoid \
+                --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs} \
+                --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.ffmpeg-headless ]}
+            '';
 
-            postInstall =
-              pkgs.lib.optionalString isLinux ''
-                install -Dm644 packaging/applications/whatsvoid.desktop \
-                  $out/share/applications/whatsvoid.desktop
-                install -Dm644 packaging/icons/whatsvoid.svg \
-                  $out/share/icons/hicolor/scalable/apps/whatsvoid.svg
-                install -Dm644 contrib/omarchy/whatsvoid.json.tpl \
-                  $out/share/whatsvoid/omarchy/whatsvoid.json.tpl
-                install -Dm755 contrib/omarchy/whatsvoid-theme \
-                  $out/share/whatsvoid/omarchy/whatsvoid-theme
-              ''
-              # Mirrors packaging/macos/bundle.sh: WhatsVoid.app around the built
-              # binary, with the version stripped of any prerelease suffix.
-              + pkgs.lib.optionalString isDarwin ''
-                app=$out/Applications/WhatsVoid.app
-                mkdir -p $app/Contents/MacOS $app/Contents/Resources
-                mv $out/bin/whatsvoid $app/Contents/MacOS/whatsvoid
-                chmod 755 $app/Contents/MacOS/whatsvoid
-                # The command runs the bundled executable, so macOS applies the
-                # bundle's Info.plist and entitlements, and start at login
-                # records the bundled path.
-                makeWrapper $app/Contents/MacOS/whatsvoid $out/bin/whatsvoid
-                sed "s/__VERSION__/''${version%%-*}/g" packaging/macos/Info.plist \
-                  > $app/Contents/Info.plist
-                icnsify packaging/macos/icon-1024.png \
-                  --output $app/Contents/Resources/whatsvoid.icns
-              '';
+            postInstall = pkgs.lib.optionalString isLinux ''
+              install -Dm644 packaging/applications/whatsvoid.desktop \
+                $out/share/applications/whatsvoid.desktop
+              install -Dm644 packaging/icons/whatsvoid.svg \
+                $out/share/icons/hicolor/scalable/apps/whatsvoid.svg
+              install -Dm644 contrib/omarchy/whatsvoid.json.tpl \
+                $out/share/whatsvoid/omarchy/whatsvoid.json.tpl
+              install -Dm755 contrib/omarchy/whatsvoid-theme \
+                $out/share/whatsvoid/omarchy/whatsvoid-theme
+            '';
 
             meta = {
               description = "Fast native WhatsApp client";
               homepage = "https://github.com/lithxzl04/whatsvoid";
               license = with pkgs.lib.licenses; [ mit gpl2Only ];
               mainProgram = "whatsvoid";
-              # The flake publishes only aarch64-darwin. Older nixpkgs, for
-              # example through follows, still list x86_64-darwin.
-              platforms = pkgs.lib.platforms.linux ++ [ "aarch64-darwin" ];
+              platforms = pkgs.lib.platforms.linux;
             };
           };
         in

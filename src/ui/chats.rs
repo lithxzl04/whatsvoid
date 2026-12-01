@@ -129,10 +129,6 @@ fn search_keyboard(app: &mut App, ui: &egui::Ui) {
 }
 
 fn header(app: &mut App, ui: &mut egui::Ui) {
-    if theme::macos_chrome(ui.ctx()) {
-        macos_header(app, ui);
-        return;
-    }
     let palette = app.palette;
     // The same margins as the conversation header beside it, and a row as
     // tall as its own, so the two titles share a centre line. The right
@@ -238,7 +234,7 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.add_space(room.right);
-                        header_button_row(app, ui, &buttons, false);
+                        header_button_row(app, ui, &buttons);
                     });
                 },
             );
@@ -417,9 +413,8 @@ fn list_header_buttons(app: &App, ctx: &egui::Context) -> Vec<HeaderButton> {
     header_buttons(ctx, calls)
 }
 
-/// Draws `buttons` in a right-to-left layout, with the macOS shortcuts in
-/// their tooltips when `macos`.
-fn header_button_row(app: &mut App, ui: &mut egui::Ui, buttons: &[HeaderButton], macos: bool) {
+/// Draws `buttons` in a right-to-left layout.
+fn header_button_row(app: &mut App, ui: &mut egui::Ui, buttons: &[HeaderButton]) {
     let palette = app.palette;
     for button in buttons {
         match button {
@@ -430,7 +425,7 @@ fn header_button_row(app: &mut App, ui: &mut egui::Ui, buttons: &[HeaderButton],
                     HEADER_ICON,
                     palette.secondary,
                     palette.text,
-                    if macos { "New chat (⌘N)" } else { "New chat" },
+                    "New chat",
                 )
                 .tab_stop(Stop::NewChat)
                 .clicked()
@@ -490,11 +485,7 @@ fn header_button_row(app: &mut App, ui: &mut egui::Ui, buttons: &[HeaderButton],
                     HEADER_ICON,
                     palette.secondary,
                     palette.text,
-                    if macos {
-                        "Hide the chat list (⌘B)"
-                    } else {
-                        "Hide the chat list (Ctrl+B)"
-                    },
+                    "Hide the chat list (Ctrl+B)",
                 )
                 .tab_stop(Stop::Sidebar)
                 .clicked()
@@ -554,96 +545,6 @@ fn title_fits(width: f32, available: f32, buttons: f32, spacing: f32) -> bool {
 /// Where the chat list header's first row was laid out, for layout tests.
 pub(crate) fn header_row_id() -> egui::Id {
     egui::Id::new("chat-list-header-row")
-}
-
-fn macos_header(app: &mut App, ui: &mut egui::Ui) {
-    let palette = app.palette;
-    // The traffic lights sit over the rail and the start of this header.
-    let mut drag = ui.max_rect();
-    drag.max.y = drag.min.y + 60.0;
-    super::titlebar_drag(ui, drag);
-    Frame::new()
-        .inner_margin(Margin::symmetric(14, 8))
-        .show(ui, |ui| {
-            let row = ui.horizontal(|ui| {
-                ui.set_min_height(super::conversation::HEADER_ROW);
-                // The traffic lights reach past the rail over this header.
-                ui.add_space(super::rail::lights_overhang(ui.ctx()));
-                let buttons = list_header_buttons(app, ui.ctx());
-                if app.page == Page::Calls && app.new_call {
-                    new_call_header(app, ui, 16.0, header_buttons_width(ui, &buttons));
-                } else if chat_list_shown(app) && app.show_starred {
-                    if theme::icon_button(
-                        ui,
-                        Icon::ArrowLeft,
-                        18.0,
-                        palette.secondary,
-                        palette.text,
-                        "Back to chats",
-                    )
-                    .tab_stop(Stop::Back)
-                    .clicked()
-                    {
-                        app.actions.push(Action::ToggleStarred);
-                    }
-                    header_title(
-                        ui,
-                        crate::i18n::gettext(app.locale, "Starred").as_ref(),
-                        theme::bold(16.0),
-                        palette.text,
-                        header_buttons_width(ui, &buttons),
-                    );
-                } else if chat_list_shown(app) && (app.show_archived || app.locked_folder) {
-                    if theme::icon_button(
-                        ui,
-                        Icon::ArrowLeft,
-                        18.0,
-                        palette.secondary,
-                        palette.text,
-                        "Back to chats",
-                    )
-                    .tab_stop(Stop::Back)
-                    .clicked()
-                    {
-                        app.show_archived = false;
-                        if app.locked_folder {
-                            app.actions.push(Action::CloseLockedFolder);
-                        }
-                    }
-                    header_title(
-                        ui,
-                        &crate::i18n::gettext(
-                            app.locale,
-                            if app.locked_folder {
-                                "Locked chats"
-                            } else {
-                                "Archived"
-                            },
-                        ),
-                        theme::bold(16.0),
-                        palette.text,
-                        header_buttons_width(ui, &buttons),
-                    );
-                } else {
-                    // Our avatar and the account switcher are in the rail,
-                    // under the traffic lights.
-                    header_title(
-                        ui,
-                        &crate::i18n::gettext(app.locale, tab_title(&app.page)),
-                        theme::bold(20.0),
-                        palette.text,
-                        header_buttons_width(ui, &buttons),
-                    );
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    header_button_row(app, ui, &buttons, true);
-                });
-            });
-            ui.ctx()
-                .data_mut(|data| data.insert_temp(header_row_id(), row.response.rect));
-            ui.add_space(6.0);
-            search_and_filters(app, ui);
-        });
 }
 
 /// Stable main-list row id used by interaction tests.
@@ -2059,8 +1960,7 @@ pub fn compact_focus_id() -> egui::Id {
 }
 
 /// Width of the navigation rail, which the chats' avatars fill while the
-/// list is hidden. On macOS the traffic lights reach past it, over the
-/// header beside it.
+/// list is hidden.
 pub fn compact_width(_ctx: &egui::Context) -> f32 {
     super::rail::WIDTH
 }

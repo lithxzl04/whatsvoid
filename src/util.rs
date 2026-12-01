@@ -24,15 +24,10 @@ pub fn international_phone(input: &str) -> Option<String> {
     (!bracket && (7..=15).contains(&digits.len()) && !digits.starts_with('0')).then_some(digits)
 }
 
-/// File-loader identifier for a native path. egui requires a slash after
-/// `file://` on Windows or it interprets a drive path as a UNC hostname.
-/// Keep native characters: egui's loader does not percent-decode URLs.
+/// File-loader identifier for a native path. Keep native characters: egui's
+/// loader does not percent-decode URLs.
 pub fn image_uri(path: &std::path::Path) -> String {
-    image_uri_for_platform(&path.to_string_lossy(), cfg!(windows))
-}
-
-fn image_uri_for_platform(path: &str, windows: bool) -> String {
-    format!("file://{}{path}", if windows { "/" } else { "" })
+    format!("file://{}", path.to_string_lossy())
 }
 
 /// The local time zone.
@@ -89,7 +84,6 @@ fn pattern_is_twelve_hour(pattern: &str) -> bool {
     false
 }
 
-#[cfg(target_os = "linux")]
 mod clock_preference {
     pub fn twelve_hour() -> bool {
         gnome().unwrap_or_else(locale)
@@ -133,54 +127,6 @@ mod clock_preference {
             libc::freelocale(locale);
             twelve
         }
-    }
-}
-
-#[cfg(target_os = "macos")]
-mod clock_preference {
-    use objc2_foundation::{NSDateFormatter, NSLocale, NSString};
-
-    /// The "j" template asks for the locale's preferred hour, which follows
-    /// the 24-hour switch in System Settings.
-    pub fn twelve_hour() -> bool {
-        let locale = NSLocale::currentLocale();
-        NSDateFormatter::dateFormatFromTemplate_options_locale(
-            &NSString::from_str("j"),
-            0,
-            Some(&locale),
-        )
-        .is_some_and(|pattern| super::pattern_is_twelve_hour(&pattern.to_string()))
-    }
-}
-
-#[cfg(windows)]
-mod clock_preference {
-    use windows_sys::Win32::Globalization::{GetLocaleInfoEx, LOCALE_STIMEFORMAT};
-
-    /// The user's time format from Region settings, such as "h:mm:ss tt".
-    pub fn twelve_hour() -> bool {
-        let mut buffer = [0u16; 80];
-        // SAFETY: a null name means the user's default locale; the buffer
-        // length is in UTF-16 units.
-        let written = unsafe {
-            GetLocaleInfoEx(
-                std::ptr::null(),
-                LOCALE_STIMEFORMAT,
-                buffer.as_mut_ptr(),
-                buffer.len() as i32,
-            )
-        };
-        written > 0
-            && super::pattern_is_twelve_hour(&String::from_utf16_lossy(
-                &buffer[..written as usize - 1],
-            ))
-    }
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-mod clock_preference {
-    pub fn twelve_hour() -> bool {
-        false
     }
 }
 
@@ -840,31 +786,6 @@ pub fn tray_template_rgba(size: usize) -> Vec<u8> {
     rgba
 }
 
-/// Whether the Windows taskbar is dark, when Windows says.
-#[cfg(windows)]
-pub fn windows_taskbar_dark() -> Option<bool> {
-    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
-    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-    let value = wide("SystemUsesLightTheme");
-    let mut light = 0u32;
-    let mut size = size_of::<u32>() as u32;
-    // SAFETY: both names end in NUL and `light` holds the `size` bytes asked for.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            key.as_ptr(),
-            value.as_ptr(),
-            RRF_RT_REG_DWORD,
-            std::ptr::null_mut(),
-            std::ptr::from_mut(&mut light).cast(),
-            &mut size,
-        )
-    };
-    (status == ERROR_SUCCESS).then_some(light == 0)
-}
-
 /// The largest count the tray icon spells out; more reads "9+".
 const TRAY_BADGE_MAX: u32 = 9;
 
@@ -1102,19 +1023,9 @@ mod tests {
 
     #[test]
     fn image_paths_keep_the_native_path_after_loader_conversion() {
-        for path in [
-            r"C:\Users\Ada\photo.jpg",
-            r"C:\Users\A B\100% #猫.png",
-            r"\\server\share\photo.jpg",
-            r"\\?\C:\cache\photo.jpg",
-        ] {
-            let uri = super::image_uri_for_platform(path, true);
-            // Mirrors egui_extras' Windows file loader: its first slash
-            // selects a native path, otherwise it prepends a UNC prefix.
-            assert_eq!(uri.strip_prefix("file:///").unwrap(), path);
-        }
+        // Keep native characters: egui's loader does not percent-decode URLs.
         assert_eq!(
-            super::image_uri_for_platform("/home/ada/猫 #1.png", false),
+            super::image_uri(std::path::Path::new("/home/ada/猫 #1.png")),
             "file:///home/ada/猫 #1.png"
         );
     }

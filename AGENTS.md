@@ -37,9 +37,11 @@ protocol. These notes are for coding agents and new contributors.
 - The protocol comes from whatsapp-rust. Do not reimplement pieces of it
   here, and do not advertise a capability merely because a protobuf field
   for it exists.
-- Nothing ships for one platform only. A feature or theme works on Linux,
-  Windows and macOS, through each platform's own mechanism where they differ
-  and a sensible fallback where one lacks it.
+- WhatsVoid targets Linux only. macOS and Windows support was removed: do not
+  add macOS- or Windows-specific code, packaging, CI, or docs, and do not
+  reintroduce `cfg(target_os = "macos")`/`cfg(windows)` branches or non-Linux
+  dependencies. (Much of the architecture prose below still describes the
+  removed cross-platform mechanisms; treat those as historical.)
 - Fewer settings. Prefer a good default to a new setting, and never add a
   setting per preference; a change that needs a new setting needs the
   maintainer's approval first.
@@ -96,9 +98,8 @@ protocol. These notes are for coding agents and new contributors.
   of their rail icons is ever lit; Channels is offered only once a channel is
   followed, and the Channels filter chip above the list stays too. While the
   list is hidden the chats' avatars fill it between the two
-  (`chats::compact_list`); beside the list they would only repeat it. On macOS the traffic lights reach
-  past it over the header beside it, which leaves `rail::lights_overhang`
-  free; a narrow window hides the rail with the list. The Calls tab keeps
+  (`chats::compact_list`); beside the list they would only repeat it. A
+  narrow window hides the rail with the list. The Calls tab keeps
   the open chat beside its history (`App::chat_view`), and a picked call row
   opens its chat there. Our avatar opens the account switcher
   (`src/ui/accounts.rs`): only the accounts (picture, name or number, unread
@@ -701,8 +702,9 @@ protocol. These notes are for coding agents and new contributors.
   gesture, glide included, with the pane it began over (`ScrollRoute`, #274),
   asking `Scrolling::gliding`; the image preview pans with a touchpad and
   zooms with a wheel by `Scrolling::from_trackpad`.
-- Platform-specific code belongs behind `cfg` blocks; a change for one
-  platform must keep the other two compiling.
+- WhatsVoid builds for Linux only. Do not add `cfg(target_os = "macos")` or
+  `cfg(windows)` branches, and do not reintroduce macOS or Windows platform
+  code or dependencies.
 
 egui pitfalls this code has already hit:
 

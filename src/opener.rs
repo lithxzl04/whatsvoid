@@ -40,7 +40,6 @@ fn first_success(attempts: &[Attempt<'_>]) -> Result<(), String> {
     Err(last)
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
 fn attempts(path: &Path) -> Vec<Attempt<'_>> {
     use std::process::Command;
     let mut attempts: Vec<Attempt<'_>> = vec![
@@ -58,20 +57,6 @@ fn attempts(path: &Path) -> Vec<Attempt<'_>> {
     attempts
 }
 
-/// macOS's `open` and Windows' `start` report a file nothing can open.
-#[cfg(not(all(unix, not(target_os = "macos"))))]
-fn attempts(path: &Path) -> Vec<Attempt<'_>> {
-    let mut attempts: Vec<Attempt<'_>> = vec![Box::new(move || {
-        open::that(path).map_err(|error| error.to_string())
-    })];
-    if let Some(folder) = path.parent() {
-        attempts.push(Box::new(move || {
-            open::that(folder).map_err(|error| error.to_string())
-        }));
-    }
-    attempts
-}
-
 /// Opens the window's web links the way attachments and folders are opened.
 ///
 /// eframe hands `ctx.open_url` to the `webbrowser` crate, which on Linux and
@@ -80,14 +65,11 @@ fn attempts(path: &Path) -> Vec<Attempt<'_>> {
 /// (#446). This takes every `OpenUrl` out of the frame's output before eframe
 /// sees it and opens it with `open::that_detached`, whose launcher is
 /// double-forked and reaped. Every link, from message bodies to egui's own
-/// `Hyperlink`, goes through it. macOS and Windows open links through the
-/// system without a child process, so they keep eframe's own handling.
-#[cfg(all(unix, not(target_os = "macos")))]
+/// `Hyperlink`, goes through it.
 pub struct DetachedLinks {
     open: fn(&str) -> std::io::Result<()>,
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
 impl Default for DetachedLinks {
     fn default() -> Self {
         Self {
@@ -96,7 +78,6 @@ impl Default for DetachedLinks {
     }
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
 impl egui::plugin::Plugin for DetachedLinks {
     fn debug_name(&self) -> &'static str {
         "whatsvoid-links"
@@ -116,7 +97,6 @@ impl egui::plugin::Plugin for DetachedLinks {
     }
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
 mod linux {
     use std::path::Path;
     use std::process::{Command, Stdio};
@@ -226,7 +206,6 @@ mod tests {
         assert!(first_success(&[]).is_err());
     }
 
-    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn file_uris_escape_what_a_path_segment_cannot_carry() {
         use linux::file_uri;
@@ -240,7 +219,6 @@ mod tests {
         );
     }
 
-    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn links_are_opened_detached_instead_of_by_eframe() {
         use std::sync::Mutex;
@@ -273,7 +251,6 @@ mod tests {
 
     /// A launcher's exit status decides: a failure is reported, a success
     /// or one still running after the grace period counts as opened.
-    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn a_launcher_is_judged_by_its_exit() {
         use linux::{LAUNCH_GRACE, launch};

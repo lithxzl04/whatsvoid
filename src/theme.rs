@@ -1501,42 +1501,15 @@ pub fn readable_on(background: Color32, color: Color32, toward: Color32, target:
     }
 }
 
-/// Native macOS layout, also selectable in offline layout previews.
-pub fn macos_chrome(ctx: &egui::Context) -> bool {
-    #[cfg(any(test, feature = "demo"))]
-    if ctx.data(|data| {
-        data.get_temp::<bool>(egui::Id::new("macos-preview"))
-            .unwrap_or(false)
-    }) {
-        return true;
-    }
-    let _ = ctx;
-    cfg!(target_os = "macos")
-}
-
-#[cfg(any(test, feature = "demo"))]
-pub fn preview_macos(ctx: &egui::Context) {
-    ctx.data_mut(|data| data.insert_temp(egui::Id::new("macos-preview"), true));
-}
-
-/// Horizontal clearance for the window's buttons at the left of its top
-/// edge: the traffic lights on macOS, which do not scale with UI zoom, or the
-/// caption buttons WhatsVoid draws where the desktop puts them on the left.
+/// Horizontal clearance for the window's buttons at the left of its top edge:
+/// the caption buttons WhatsVoid draws where the desktop puts them on the left.
 pub fn traffic_light_inset(ctx: &egui::Context) -> f32 {
-    if cfg!(target_os = "macos") {
-        fastframe_titlebar::footprint(ctx, TOP_BAR_HEIGHT).left
-    } else if macos_chrome(ctx) && !ctx.input(|input| input.viewport().fullscreen.unwrap_or(false))
-    {
-        // The demo's preview of the macOS layout on other platforms.
-        fastframe_titlebar::TRAFFIC_LIGHTS_WIDTH / ctx.zoom_factor()
-    } else {
-        caption_footprint(ctx).left
-    }
+    caption_footprint(ctx).left
 }
 
-/// Whether WhatsVoid draws the window's title bar itself: on Windows and
-/// Linux when Settings > Appearance > Custom title bar is on
-/// (fastframe-titlebar), or in a layout test's preview of it.
+/// Whether WhatsVoid draws the window's title bar itself: on Linux when
+/// Settings > Appearance > Custom title bar is on (fastframe-titlebar), or in
+/// a layout test's preview of it.
 pub fn drawn_titlebar(ctx: &egui::Context) -> bool {
     #[cfg(any(test, feature = "demo"))]
     if ctx.data(|data| {
@@ -1550,16 +1523,15 @@ pub fn drawn_titlebar(ctx: &egui::Context) -> bool {
 }
 
 /// Whether the headers run to the window's top edge and share it with the
-/// window's buttons: macOS's hidden title bar, or the one WhatsVoid draws.
-/// Status banners then go under the open chat's header, not across the top.
+/// window's buttons: the title bar WhatsVoid draws. Status banners then go
+/// under the open chat's header, not across the top.
 pub fn chrome_in_headers(ctx: &egui::Context) -> bool {
-    macos_chrome(ctx) || drawn_titlebar(ctx)
+    drawn_titlebar(ctx)
 }
 
 /// The room the caption buttons WhatsVoid draws take at each end of the top
-/// edge, beside a header [`TOP_BAR_HEIGHT`] tall. Zero on macOS (the traffic
-/// lights are [`traffic_light_inset`]), under the desktop's own title bar,
-/// and in full screen.
+/// edge, beside a header [`TOP_BAR_HEIGHT`] tall. Zero under the desktop's
+/// own title bar and in full screen.
 pub fn caption_footprint(ctx: &egui::Context) -> fastframe_titlebar::Footprint {
     #[cfg(any(test, feature = "demo"))]
     if let Some(preview) =
@@ -1571,9 +1543,6 @@ pub fn caption_footprint(ctx: &egui::Context) -> fastframe_titlebar::Footprint {
         } else {
             preview
         };
-    }
-    if cfg!(target_os = "macos") {
-        return fastframe_titlebar::Footprint::default();
     }
     fastframe_titlebar::footprint(ctx, TOP_BAR_HEIGHT)
 }
@@ -1591,15 +1560,6 @@ fn titlebar_preview_id() -> egui::Id {
 #[cfg(any(test, feature = "demo"))]
 pub fn preview_titlebar(ctx: &egui::Context, footprint: fastframe_titlebar::Footprint) {
     ctx.data_mut(|data| data.insert_temp(titlebar_preview_id(), footprint));
-}
-
-/// Traffic-light strip used only while linking, before the chat header exists.
-pub fn titlebar_inset(ctx: &egui::Context) -> f32 {
-    if macos_chrome(ctx) && !ctx.input(|input| input.viewport().fullscreen.unwrap_or(false)) {
-        28.0 / ctx.zoom_factor()
-    } else {
-        0.0
-    }
 }
 
 #[cfg(test)]

@@ -47,9 +47,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let people = app.call_people();
     let me = app.call_self();
     let caller = app.call_caller_name();
-    // The whole window, minus the strip macOS keeps for the traffic lights.
     let screen = ctx.content_rect();
-    let screen = screen.with_min_y(screen.top() + theme::titlebar_inset(ctx));
     egui::Area::new(egui::Id::new(SURFACE))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)

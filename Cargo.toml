@@ -293,52 +293,12 @@ wl-clipboard-rs = "0.9"
 # winit, the fork in [patch.crates-io].
 winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-apple-native-keyring-store = { version = "1.0.2", features = ["keychain"] }
-# The application menu bar, built with tray-icon's muda at the version
-# fastframe-tray uses.
-tray-icon = { version = "0.25", default-features = false }
-# AppKit calls for the application menus and editing commands on the main thread.
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSGraphics", "NSResponder", "NSText", "NSView", "NSVisualEffectView", "NSWindow"] }
-# Reaches the window behind eframe's view, for the Messages theme's vibrancy.
-raw-window-handle = "0.6"
-# Reads the locale's clock format.
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSDateFormatter", "NSFormatter", "NSLocale", "NSString"] }
-# The camera for video calls, through AVFoundation.
-nokhwa = { version = "0.10.11", default-features = false, features = ["input-avfoundation"] }
-
-[target.'cfg(windows)'.dependencies]
-windows-native-keyring-store = { version = "1.1", default-features = false }
-# Locale calls, and the taskbar's light or dark style.
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Registry"] }
-# Accesses the native window handle for the Messages theme's Mica backdrop.
-raw-window-handle = "0.6"
-# The camera for video calls, through Media Foundation.
-nokhwa = { version = "0.10.11", default-features = false, features = ["input-msmf"] }
-# Pauses other apps' media through the system media transport controls while
-# recording or playing voice messages. The same version cpal already uses.
-windows = { version = "0.62", features = ["Media_Control", "Foundation_Collections", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Com", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
-
-# The icon and version information Windows shows for the executable.
-[target.'cfg(windows)'.build-dependencies]
-winresource = "0.1"
-
 [dev-dependencies]
 # Checks the default log filter the way fastframe-log's logger reads it.
 # Already in the tree through fastframe-log, at this version.
 env_logger = { version = "0.11", default-features = false }
 # Creates small APNGs in sticker-import tests. Already included through image.
 png = "0.18"
-
-[target.'cfg(target_os = "macos")'.dev-dependencies]
-# Finds and triggers application menu items in the menu test.
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSMenu", "NSMenuItem"] }
-
-# AppKit menus run on the main thread, which libtest does not test on.
-[[test]]
-name = "macos_menu"
-harness = false
 
 [features]
 # Sample data, layout tests, and screenshots. Not used in release builds.

@@ -6,8 +6,7 @@ nav_order: 2
 
 ## Install
 
-The [Download page](/download/) has packages and archives for Linux,
-macOS, and Windows.
+The [Download page](/download/) has install instructions for Linux.
 
 Or build from source with a recent stable [Rust](https://rustup.rs):
 
@@ -30,8 +29,7 @@ packaging/install-user.sh
 This installs the binary, the icon, and a desktop file under `~/.local` (or
 `$PREFIX`) and writes that desktop file's `Exec=` as the quoted full path to the
 binary it just installed, so the entry works even when `~/.local/bin` is not on
-the session's `PATH`. `install-user.sh` is Linux-only; on macOS and Windows a
-source build has no launcher integration.
+the session's `PATH`.
 
 The build needs a C/C++ toolchain, CMake, and Perl (for the bundled
 OpenSSL); `rust-toolchain.toml` pins the Rust version. On Linux it also needs
@@ -75,8 +73,7 @@ Several numbers can stay linked in one window. Click your own picture at the
 bottom of the rail beside the chat list to switch between them or to add
 another (**Settings >
 Account > Add account** works too); a dot on it means another number has
-unread chats. `Ctrl+Shift+A` (Command+Shift+A on macOS) switches to the next
-number. Each number keeps its own keys, archive, media, and
+unread chats. `Ctrl+Shift+A` switches to the next number. Each number keeps its own keys, archive, media, and
 notification, receipt, download, and wallpaper settings. To silence a number
 without unlinking it, click the bell beside it in the switcher: it stays
 connected and its chats stay readable, but it sends no desktop notifications

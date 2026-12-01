@@ -148,12 +148,7 @@ fn identity_for(parent: &Path) -> Result<String> {
 }
 
 fn platform_store() -> Result<std::sync::Arc<dyn CredentialStoreApi>> {
-    #[cfg(target_os = "linux")]
     let store = zbus_secret_service_keyring_store::Store::new();
-    #[cfg(target_os = "macos")]
-    let store = apple_native_keyring_store::keychain::Store::new();
-    #[cfg(windows)]
-    let store = windows_native_keyring_store::Store::new();
     Ok(store
         .map_err(keyring_error)
         .context("Unlock your OS keyring and restart WhatsVoid")?

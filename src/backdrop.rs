@@ -1,8 +1,7 @@
-//! The translucent window behind the Messages theme, with what each platform
-//! offers: AppKit's sidebar material on macOS, Mica through DWM on Windows,
-//! and on Hyprland a transparent window its compositor blurs. Elsewhere, or
-//! where the platform refuses, the window stays opaque in the theme's
-//! colours, which still looks right.
+//! The translucent window behind the Messages theme: on Hyprland a
+//! transparent window its compositor blurs. Elsewhere, or where the
+//! compositor refuses, the window stays opaque in the theme's colours, which
+//! still looks right.
 //!
 //! The theme draws its frosted header, glass and tints itself, everywhere;
 //! only whether the desktop shows through the window is decided here, once
@@ -19,16 +18,13 @@ pub fn active() -> bool {
 }
 
 /// Whether to make the window transparent when it is created. The Messages
-/// theme needs it where the platform can show the desktop through it. On
-/// macOS and Linux a theme whose window colour has alpha (`see_through`)
-/// also needs it: it shows the desktop, which a compositor may blur. On an
-/// opaque surface its translucent pixels are never composited and leave
-/// trails (#593). Other themes keep the opaque window they had. Transparency
-/// cannot be added to a window later, so macOS replaces the window when a
-/// theme changes this choice.
+/// theme needs it where the compositor can show the desktop through it. A
+/// theme whose window colour has alpha (`see_through`) also needs it: it
+/// shows the desktop, which a compositor may blur. On an opaque surface its
+/// translucent pixels are never composited and leave trails (#593). Other
+/// themes keep the opaque window they had.
 pub fn transparent_window(messages: bool, see_through: bool) -> bool {
-    (messages && platform::may_show_through())
-        || (see_through && cfg!(any(target_os = "macos", target_os = "linux")))
+    (messages && platform::may_show_through()) || see_through
 }
 
 /// Whether the window on screen was made transparent, so a frame may clear
@@ -58,103 +54,6 @@ pub fn apply(frame: &eframe::Frame, palette: &crate::theme::Palette, transparent
     ACTIVE.store(platform::apply(frame, palette, wanted), Ordering::Relaxed);
 }
 
-#[cfg(target_os = "macos")]
-mod platform {
-    pub fn may_show_through() -> bool {
-        true
-    }
-
-    pub fn apply(frame: &eframe::Frame, palette: &crate::theme::Palette, wanted: bool) -> bool {
-        crate::macos::vibrancy(frame, palette, wanted);
-        wanted
-    }
-}
-
-#[cfg(windows)]
-mod platform {
-    use std::sync::Mutex;
-
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Dwm::{
-        DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
-        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
-    };
-    use windows::Win32::UI::Controls::MARGINS;
-    use windows::core::BOOL;
-
-    /// Windows 11 22H2 and later; earlier versions refuse Mica in `apply`,
-    /// and the window stays opaque.
-    pub fn may_show_through() -> bool {
-        true
-    }
-
-    /// The window last given a backdrop, whether it was dark, and whether
-    /// Windows accepted it, so DWM is asked only when something changes.
-    static APPLIED: Mutex<Option<(isize, bool, bool, bool)>> = Mutex::new(None);
-
-    pub fn apply(frame: &eframe::Frame, palette: &crate::theme::Palette, wanted: bool) -> bool {
-        let Ok(handle) = frame.window_handle() else {
-            return false;
-        };
-        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-            return false;
-        };
-        let hwnd = HWND(handle.hwnd.get() as *mut _);
-        let key = (handle.hwnd.get(), wanted, palette.dark);
-        let mut applied = APPLIED.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some((window, was_wanted, dark, accepted)) = *applied
-            && (window, was_wanted, dark) == key
-        {
-            return accepted;
-        }
-        // SAFETY: a live window of this process, on its own thread; the
-        // attributes are plain values of the sizes DWM expects.
-        let accepted = unsafe {
-            let dark = BOOL::from(palette.dark);
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_USE_IMMERSIVE_DARK_MODE,
-                (&raw const dark).cast(),
-                size_of::<BOOL>() as u32,
-            );
-            let backdrop = if wanted {
-                DWMSBT_MAINWINDOW
-            } else {
-                DWMSBT_NONE
-            };
-            // Mica needs Windows 11 22H2; earlier versions refuse, and the
-            // window stays opaque.
-            let set = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_SYSTEMBACKDROP_TYPE,
-                (&raw const backdrop).cast(),
-                size_of_val(&backdrop) as u32,
-            );
-            // The backdrop shows only where the frame extends over the
-            // client area; all of it, while wanted. The custom title bar
-            // leaves the frame alone: without decorations the window has no
-            // caption for DWM to draw, and the buttons WhatsVoid draws sit in
-            // the client area over the same Mica.
-            let inset = if wanted { -1 } else { 0 };
-            let margins = MARGINS {
-                cxLeftWidth: inset,
-                cxRightWidth: inset,
-                cyTopHeight: inset,
-                cyBottomHeight: inset,
-            };
-            let extended = DwmExtendFrameIntoClientArea(hwnd, &margins);
-            wanted && set.is_ok() && extended.is_ok()
-        };
-        if wanted && !accepted {
-            log::info!("Mica is unavailable here; the Messages theme stays opaque");
-        }
-        *applied = Some((key.0, key.1, key.2, accepted));
-        accepted
-    }
-}
-
-#[cfg(target_os = "linux")]
 mod platform {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -208,17 +107,6 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
-mod platform {
-    pub fn may_show_through() -> bool {
-        false
-    }
-
-    pub fn apply(_frame: &eframe::Frame, _palette: &crate::theme::Palette, _wanted: bool) -> bool {
-        false
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,14 +122,11 @@ mod tests {
         );
     }
 
-    /// A Linux theme whose window colour has alpha gets a transparent window
+    /// A theme whose window colour has alpha gets a transparent window
     /// (#593), and an opaque window never clears to alpha.
     #[test]
-    fn a_see_through_theme_gets_a_transparent_window_on_linux() {
-        assert_eq!(
-            transparent_window(false, true),
-            cfg!(any(target_os = "macos", target_os = "linux"))
-        );
+    fn a_see_through_theme_gets_a_transparent_window() {
+        assert!(transparent_window(false, true));
         let glass = egui::Color32::from_rgba_premultiplied(0, 0, 0, 0);
         set_window_transparent(false);
         assert_eq!(clear_color(glass).a(), 255);

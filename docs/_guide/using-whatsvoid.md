@@ -17,7 +17,7 @@ seconds once it notices. Text refused while offline goes back to its chat's
 composer, unless that chat already has other text there.
 
 Enter sends and Shift+Enter adds a line. Turn off **Enter sends** in Settings
-to make Enter add a line and send with Ctrl+Enter (Command+Enter on macOS).
+to make Enter add a line and send with Ctrl+Enter.
 After five seconds without input, the text cursor stays visible without
 blinking; it starts blinking again when you use the window.
 The emoji picker stays open while you choose emoji and closes when you send
@@ -31,9 +31,9 @@ and bold, italic and strikethrough mark each selected line. Formatting keeps
 the text selected and can be undone.
 A line beginning with `> ` (greater-than and a space) is a block quote.
 Without the space, text such as `>.<` stays literal.
-Paste text with Ctrl+V (Command+V on macOS) or Shift+Insert, as in other
+Paste text with Ctrl+V or Shift+Insert, as in other
 Linux applications.
-Use Ctrl+Shift+V (Option+Shift+Command+V on macOS) to paste only text, even when
+Use Ctrl+Shift+V to paste only text, even when
 the clipboard also offers a picture or copied files. If there is no text,
 this shortcut inserts nothing.
 Mentions in a group are written with `@`. Choose **all** to mention
@@ -152,7 +152,7 @@ archive.
 ## Selecting messages
 
 Choose **Select messages** in the chat's menu (the three dots at the top),
-**Select** in a message's menu, or Ctrl-click (Command-click on macOS) a
+**Select** in a message's menu, or Ctrl-click a
 message. As in WhatsApp Web, every message then gets a check box on the left.
 Click anywhere on a message's row, its box included, to add or remove it.
 Shift-click adds every message up to the one you click, and a drag adds every
@@ -332,7 +332,7 @@ region you drag over into coarse blocks, to hide a name or a number. The
 blocks show in the colours the sent picture will have; a large picture shows
 them in a plain colour for a moment while WhatsVoid reads it. **Undo**
 and **Redo** step through the marks, also with Ctrl+Z and Ctrl+Shift+Z or
-Ctrl+Y (Command on macOS).
+Ctrl+Y.
 
 With **Text** picked, click the picture and type. Enter keeps the text and
 Shift+Enter starts a new line; Escape drops what you typed. Click a text to
@@ -647,14 +647,13 @@ connection.
 Calls open the system's default microphone and speaker, and the first camera.
 The pickers move a call to another device while it runs without changing your
 system's defaults; a device that goes away falls back to the default, and the
-call screen says so. Cameras come through Video4Linux on Linux, AVFoundation on
-macOS (which asks once for permission), and Media Foundation on Windows. The
-Flatpak is allowed its devices for this, since Flatpak has no narrower
-permission for cameras. On Linux, YU12 (I420) cameras, including Iriun Webcam,
-are read natively without an external converter. Start Iriun on the computer
-and connect the phone before selecting its camera in a call.
-Calls use your platform's own audio (PipeWire, PulseAudio or ALSA on Linux, Core Audio on
-macOS, WASAPI on Windows). WhatsVoid cancels echo itself, with the echo canceller
+call screen says so. Cameras come through Video4Linux. The Flatpak is allowed
+its devices for this, since Flatpak has no narrower permission for cameras.
+YU12 (I420) cameras, including Iriun Webcam, are read natively without an
+external converter. Start Iriun on the computer and connect the phone before
+selecting its camera in a call.
+Calls use the system's own audio (PipeWire, PulseAudio or ALSA). WhatsVoid
+cancels echo itself, with the echo canceller
 browsers use (WebRTC's), so you can call with speakers and a microphone and the
 other side does not hear themselves: what the speaker plays is taken back out of
 what the microphone picks up before it is sent, including the room's
@@ -690,8 +689,8 @@ the ones it reports as they happen, the calls missed while WhatsVoid was closed,
 and the call history it sends when the computer is linked. Right-click a call
 in a chat to call back from there.
 
-**Calls** in the rail on the left of the chat list (`Ctrl+Shift+2`, Command
-on macOS) opens the **Calls** tab, laid out as in WhatsApp: the list shows
+**Calls** in the rail on the left of the chat list (`Ctrl+Shift+2`) opens the
+**Calls** tab, laid out as in WhatsApp: the list shows
 every call of the number on screen, newest first, with calls in a row from the
 same person folded into one row with a count. Each row says which way the call
 went (a missed call's name is red), when, and how it went; a group call's row
@@ -728,8 +727,8 @@ format:
 ```
 
 To copy whole messages, choose **Select** from a message's menu (or
-Command-click on macOS, Ctrl-click elsewhere), then select the other messages
-you want. Press `Cmd+C` on macOS or `Ctrl+C` elsewhere. The clipboard includes
+Ctrl-click a message), then select the other messages
+you want. Press `Ctrl+C`. The clipboard includes
 only the selected messages, in chat order, using the same sharing format,
 even if some have scrolled off-screen. Attachments contribute a text label and
 any caption; their files are not copied. Copying keeps the selection open.
@@ -783,7 +782,7 @@ Names match as they do in **New chat**: each word you type can start a word of
 the name, in order, so `will shak` finds William Shakespeare. Use `↑`/`↓` to select a matching chat and Enter to open it ready for typing.
 Click a message result to jump to it, or a contact to start a chat. Use
 `Alt+↑/↓`, or `Ctrl+Shift+[` and `Ctrl+Shift+]` as in WhatsApp, to switch chats
-without leaving the composer (Command instead of Ctrl on macOS), and
+without leaving the composer, and
 `Ctrl+1` through `Ctrl+9` to open the chat at that position in the list. Within an open
 chat, `PgUp`/`PgDn` scroll by about a page, and `Home`/`End` (or `Ctrl+End`)
 jump to the top or the newest message when the input is empty. With text in
@@ -862,8 +861,7 @@ removes cached media from this computer, and keeps the chat. Media saved in
 your configured download folder stays there. **Delete chat** in
 the same menu also needs a connection and confirmation. Groups and channels
 can be left from the same menu, keeping their history here. `Ctrl+E`
-(Command+E on macOS) archives the open chat, or unarchives it from
-**Archived**, as in WhatsApp.
+archives the open chat, or unarchives it from **Archived**, as in WhatsApp.
 Archiving and unarchiving need a connection. The chat moves only after
 WhatsApp accepts the change. If syncing fails, WhatsVoid shows an error and
 keeps the last confirmed archive state so you can try again. Failed changes
@@ -1009,7 +1007,7 @@ label chip again, or **All**, to see every chat.
 
 A thin rail runs down the left of the chat list: **Chats**, **Status**,
 **Calls**, **Communities** and **Channels** (`Ctrl+Shift+1`, `Ctrl+Shift+3`,
-`Ctrl+Shift+2`, `Ctrl+Shift+4` and `Ctrl+Shift+5`, Command on macOS) at the top;
+`Ctrl+Shift+2`, `Ctrl+Shift+4` and `Ctrl+Shift+5`) at the top;
 **Starred**, **Archived** and **Locked** (while you have archived or locked
 chats), **Settings**, and your own picture (the account switcher) at the
 bottom. **Channels** appears once you follow a channel, and shows the
@@ -1022,8 +1020,8 @@ the button under **Calls** brings the full list back.
 
 ## Communities
 
-Open **Communities** from the left rail (`Ctrl+Shift+4`, or `Cmd+Shift+4` on
-macOS) to browse the WhatsApp Communities you participate in, along with their
+Open **Communities** from the left rail (`Ctrl+Shift+4`) to browse the
+WhatsApp Communities you participate in, along with their
 **Announcements** group and linked subgroups. WhatsVoid syncs participating
 communities and their subgroups from WhatsApp on connect and caches them locally
 in the account archive; use the refresh button in the Communities header to
@@ -1115,45 +1113,29 @@ its sign.
 ## Notifications and the tray
 
 Closing the window keeps WhatsVoid linked in the tray, unless **Keep running when
-the window closes** is off, which also leaves out the tray icon. On macOS,
-closing the window always keeps WhatsVoid running in the Dock, as other Mac apps
-do: click the Dock icon to reopen the window, and turn off **Show in the menu
-bar** if you do not want the menu bar icon. With the icon, click it to open its
-menu, then choose **Show or hide WhatsVoid**. On Linux and Windows, click the tray icon to reopen it, and click it
-again to hide a window that is in front. Launching the
-app again reopens the window on every platform. To quit, use **Quit** in the
-tray menu, or **Quit** in the Dock icon's menu on macOS, or on Linux **Quit WhatsVoid** in the
-launcher's right-click menu (KDE Plasma's task manager and application menu,
-GNOME's Dash). On every platform, `whatsvoid quit` in a terminal or a script quits
-the running copy the same way, and does nothing when none runs. A copy from
-before this command is left running, and the command says so and fails.
+the window closes** is off, which also leaves out the tray icon. Click the tray
+icon to reopen the window, and click it again to hide a window that is in front.
+Launching the app again reopens the window. To quit, use **Quit** in the tray
+menu, or **Quit WhatsVoid** in the launcher's right-click menu (KDE Plasma's
+task manager and application menu, GNOME's Dash). `whatsvoid quit` in a terminal
+or a script quits the running copy the same way, and does nothing when none runs.
+A copy from before this command is left running, and the command says so and fails.
 With several numbers linked, a notification's title also names the number it
 came to. The tray icon shows how many chats are unread, up to 9+. It is white on a dark
-panel and black on a light one: on Windows it follows the taskbar, and on Linux
-the desktop's colour scheme (GNOME's top bar counts as dark). A Linux desktop
-that does not say keeps the green icon. Launchers that support
-the Unity Launcher API
-show the unread count as a badge on the app icon: KDE Plasma's taskbar, with
-**Show badges** enabled in the Task Manager settings, and GNOME's Dash to Dock
-or Dash to Panel. Windows overlays a compact unread-message count on WhatsVoid's
-taskbar button while the window is open, using `99+` above 99. Windows must use
-its regular taskbar icon size for overlays to appear. The count
-does not count toasts remaining in Windows notification history. On macOS, the
-Dock icon shows the number of unread chats in a red badge. The icon and
-badge stay with the app when its window is closed and reopened. A macOS
-source build run through Cargo uses WhatsVoid's icon too. Starting hidden
-lets you open the first window from the menu-bar menu. On Linux and
-Windows, notifications show the chat picture. On Linux, Windows, and macOS, a
-click on a notification opens the chat at the message it announced. This holds for the 32 most recent tracked notifications on all three platforms;
-older notifications remain in system history without a message click listener.
-Reading a chat removes its tracked notifications, including Windows toasts.
-On Windows, while every display is off, WhatsVoid leaves new-message notifications
-to the phone instead of queuing desktop banners to appear when the display turns on.
-Fastframe provides the same delivery and cancellation interface on each platform. macOS
-asks once for permission to show notifications. On Linux, a notification that arrives while the
-window is open behind others also highlights WhatsVoid in the taskbar until you
-switch to it. GNOME and Hyprland get no highlight: GNOME would show a second
-notice, and Hyprland can bring the window to the front instead. Muted chats do not send notifications, and
+panel and black on a light one, following the desktop's colour scheme (GNOME's
+top bar counts as dark). A desktop that does not say keeps the green icon.
+Launchers that support the Unity Launcher API show the unread count as a badge
+on the app icon: KDE Plasma's taskbar, with **Show badges** enabled in the Task
+Manager settings, and GNOME's Dash to Dock or Dash to Panel. The icon and badge
+stay with the app when its window is closed and reopened.
+Notifications show the chat picture, and a click on a notification opens the
+chat at the message it announced. This holds for the 32 most recent tracked
+notifications; older notifications remain in system history without a message
+click listener. Reading a chat removes its tracked notifications.
+A notification that arrives while the window is open behind others also
+highlights WhatsVoid in the taskbar until you switch to it. GNOME and Hyprland
+get no highlight: GNOME would show a second notice, and Hyprland can bring the
+window to the front instead. Muted chats do not send notifications, and
 archived chats stay quiet while they remain archived. You can change both settings.
 With several numbers linked, turning a mouse wheel over your picture moves to
 the next or previous number. The bell beside a number in the account switcher
@@ -1182,7 +1164,7 @@ Unread.
 
 The messages form one list, named for the chat, such as "Messages with Ada" or
 "Messages in Rust Berlin", and each message, or album, reports its position in
-it. The list is a single Tab stop: Alt+2 (Control+2 on macOS) also moves there.
+it. The list is a single Tab stop: Alt+2 also moves there.
 In the list, Up and Down move one item, Home and End go to the oldest loaded
 and the newest message, and PgUp and PgDn move about a screen; Home on the
 oldest loaded message loads older history. The current message stays put when
@@ -1200,8 +1182,8 @@ needs the pointer, and what is about the message rather than in it: going to
 the replied message and the sender's info in a group. The right-click menu is
 unchanged. In the list, R replies to the current message and moves to the
 message input, E reacts to it, C copies its text (or a downloaded picture), F
-forwards it, G goes to the message it replies to, Delete (on a Mac, Delete or
-Fn+Delete) asks to delete it for you, and Shift+Delete asks to delete it for
+forwards it, G goes to the message it replies to, Delete asks to delete it for
+you, and Shift+Delete asks to delete it for
 everyone, with the same dialog as the menu, when that is allowed; otherwise it
 says why.
 These keys wait while the chat selects messages. A call in the chat has only a

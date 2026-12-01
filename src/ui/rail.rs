@@ -48,17 +48,6 @@ pub fn destination_id(destination: Destination) -> egui::Id {
     egui::Id::new(("nav-rail-destination", destination as u8))
 }
 
-/// How far the macOS traffic lights reach past the rail: what a header
-/// beside the rail leaves free at its left. Zero elsewhere and in full
-/// screen. The caption buttons WhatsVoid draws on the left (GNOME) are not
-/// counted here: headers measure their room from `ui::caption_room`.
-pub fn lights_overhang(ctx: &egui::Context) -> f32 {
-    if !theme::macos_chrome(ctx) {
-        return 0.0;
-    }
-    (theme::traffic_light_inset(ctx) - WIDTH).max(0.0)
-}
-
 /// A place the rail leads to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Destination {
@@ -215,16 +204,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         let row_gap = ui.spacing().item_spacing.y;
         ui.spacing_mut().item_spacing.y = 0.0;
         let width = ui.available_width();
-        if super::macos_title_strip(app, ui.ctx()) {
-            // The lights have a strip of their own above the rail. Its
-            // destinations stay where they are beside the list.
-            let below = (LIGHTS_CLEARANCE - super::title_strip_height(ui.ctx())).max(GAP);
-            let (strip, _) = ui.allocate_exact_size(vec2(width, below), Sense::hover());
-            super::titlebar_drag(ui, strip);
-        } else if theme::traffic_light_inset(ui.ctx()) > 0.0 {
-            // The traffic lights, or the caption buttons WhatsVoid draws where
-            // the desktop puts them on the left (GNOME's round ones end 42
-            // points down), take the rail's top; it starts under them.
+        if theme::traffic_light_inset(ui.ctx()) > 0.0 {
+            // The caption buttons WhatsVoid draws where the desktop puts them
+            // on the left (GNOME's round ones end 42 points down) take the
+            // rail's top; it starts under them.
             let (strip, _) = ui.allocate_exact_size(vec2(width, LIGHTS_CLEARANCE), Sense::hover());
             super::titlebar_drag(ui, strip);
         } else {

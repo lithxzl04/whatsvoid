@@ -9,11 +9,7 @@ let
   cfg = config.programs.whatsvoid;
   json = pkgs.formats.json { };
   # paths.rs: ProjectDirs::from("me", "paolino", "whatsvoid").
-  configDir =
-    if pkgs.stdenv.hostPlatform.isDarwin then
-      "${config.home.homeDirectory}/Library/Application Support/me.paolino.whatsvoid"
-    else
-      "${config.xdg.configHome}/whatsvoid";
+  configDir = "${config.xdg.configHome}/whatsvoid";
   declared = json.generate "whatsvoid-settings.json" cfg.settings;
   jq = lib.getExe pkgs.jq;
   readSecret = key: path: ''

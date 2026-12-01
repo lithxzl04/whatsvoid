@@ -58,12 +58,6 @@ file already in the folder is never replaced, and the download becomes
 `name (1).pdf`, `name (2).pdf`, and so on. Characters a file system refuses
 become `_`.
 
-On macOS, settings, state, and the logs are in
-`~/Library/Application Support/me.paolino.whatsvoid` and the caches in
-`~/Library/Caches/me.paolino.whatsvoid`. On Windows, settings are in
-`%APPDATA%\paolino\whatsvoid\config`, state and the logs in
-`%LOCALAPPDATA%\paolino\whatsvoid\data`, and the caches in
-`%LOCALAPPDATA%\paolino\whatsvoid\cache`.
 
 On first start, WhatsVoid moves the corresponding `whatsvoid` directories (or
 `fastwhatsapp` from earlier versions), including the session, archive, saved
@@ -76,16 +70,15 @@ anything and says why in its log. If `accounts/1/` already holds a linked
 session, WhatsVoid uses it and leaves any older files beside it alone; an older
 WhatsVoid still installed can leave such files.
 
-On Linux and macOS, WhatsVoid restricts its configuration, state, and cache
-directories to your user (`0700`) and stops at startup if it cannot. Windows
-uses the permissions inherited from your user profile.
+WhatsVoid restricts its configuration, state, and cache directories to your
+user (`0700`) and stops at startup if it cannot.
 
 ## Archive encryption
 
 The message archive is a SQLCipher database. Its key is a random 256-bit
 secret in the OS credential store: Secret Service on Linux (GNOME Keyring, or
-KeePassXC with Secret Service enabled), Keychain on macOS, or Windows
-Credential Manager. Back up both the archive and its keyring entry: copying
+KeePassXC with Secret Service enabled). Back up both the archive and its
+keyring entry: copying
 only `archive.db` to another computer is not enough.
 
 If the keyring is locked or unavailable, unlock it and click **Retry**;
@@ -114,26 +107,23 @@ attach the archive, keys, or full logs from older releases.
 ## Settings
 
 Changes on the Settings page are saved to `settings.json` immediately. The
-search field at the top (`Ctrl+F`, Command+F on macOS) finds a setting by its
+search field at the top (`Ctrl+F`) finds a setting by its
 name or description, in the interface language or in English.
 
 **Appearance**
 
 - **Theme**: dark, light, follow the system, Messages, or a local JSON
   palette from the themes folder. See [Making a theme]({{ '/themes/' | relative_url }}).
-  **Messages** follows the system's light or dark appearance in macOS's
-  greys, with bubbles shaped, spaced and coloured as Messages on the Mac
-  draws them (yours in iMessage blue, shading deeper down the window), the
-  Mac's system blue for buttons and highlights, a frosted header that
-  messages scroll under, and photos without a bubble. Its sidebar and
+  **Messages** follows the system's light or dark appearance in soft greys,
+  with bubbles shaped, spaced and coloured as macOS Messages draws them (yours
+  in iMessage blue, shading deeper down the window), a system blue for buttons
+  and highlights, a frosted header that messages scroll under, and photos
+  without a bubble. Its sidebar and
   conversation show the desktop through the window where the platform
-  offers a material: AppKit's on macOS, Mica on Windows 11 22H2 and later,
-  and Hyprland's blur on Linux. Elsewhere, including other Linux desktops,
-  where an unblurred desktop behind the sidebar would cost its text
-  contrast, and in a window opened before choosing it on Windows or Linux,
-  the window is opaque in the theme's colours; it turns translucent from
-  the next window. On macOS, changing between an opaque and translucent
-  theme replaces the window while keeping the current chat and connection.
+  offers a material: Hyprland's blur. Elsewhere, including other Linux
+  desktops, where an unblurred desktop behind the sidebar would cost its text
+  contrast, and in a window opened before choosing it, the window is opaque in
+  the theme's colours; it turns translucent from the next window.
 - **Wallpaper**: WhatsApp's light and dark chat wallpaper colours, with or
   without doodles.
 - **Zoom**: interface scale, also `Ctrl+Plus`, `Ctrl+Minus` and `Ctrl+0`.
@@ -141,22 +131,20 @@ name or description, in the interface language or in English.
   Brazilian Portuguese, German, Spanish, Italian, French, Russian, Simplified
   Chinese, Traditional Chinese, Turkish, Indonesian, and Dutch are available; otherwise English.
   Message contents, names, and logs are never translated.
-- **Custom title bar** (Windows and Linux, off by default): WhatsVoid draws
-  its own title bar instead of the desktop's. The window buttons sit in the
-  top corner of whichever pane is there (the open chat's header, the info
+- **Custom title bar** (Linux, off by default): WhatsVoid draws its own
+  title bar instead of the desktop's. The window buttons sit in the top
+  corner of whichever pane is there (the open chat's header, the info
   panel, Settings, the Calls page, the call screen), on the left or the
-  right as GNOME's button layout says, or Windows' three square buttons;
-  the headers drag the window and a double-click maximizes or restores it,
+  right as GNOME's button layout says; the headers drag the window and a
+  double-click maximizes or restores it,
   and the window's edges resize it. Turning it on or off replaces the
   window at once, keeping the open chat and any call. It is off by default
   because some Intel graphics drivers draw a frameless window with a black
-  band at the top, with clicks landing below where they are drawn. macOS
-  always keeps its own traffic lights.
+  band at the top, with clicks landing below where they are drawn.
 
 **Chats**
 
-- **Enter sends**: when off, Enter adds a line and `Ctrl+Enter` (Command+Enter
-  on macOS) sends.
+- **Enter sends**: when off, Enter adds a line and `Ctrl+Enter` sends.
 - **Download files automatically**: attachments up to 64 MiB download as they
   come into view. When off, click one to download it. Visible stickers still
   download automatically. Larger attachments download only when clicked.
@@ -182,7 +170,7 @@ name or description, in the interface language or in English.
   setting.
 - **Pause other media while recording or playing**: pause music and videos in
   other apps while you record, or while a voice message, audio, or video plays
-  with sound, and resume them afterwards. Linux and Windows only.
+  with sound, and resume them afterwards. Linux only.
 - **Locked chats code**: the local code that opens the **Locked** tab. It hides
   chats and adds no encryption beyond the encrypted message archive.
 
@@ -197,10 +185,7 @@ name or description, in the interface language or in English.
   message sound. Clicking one still opens the message. Applies to every
   account.
 - **Message sound** and **Mention sound**: Pidgin's sounds, the system sound,
-  none, or an audio file. On macOS, Pidgin's sounds and the system sound play
-  with the notification, so Do Not Disturb, Focus, and the notification
-  settings for WhatsVoid silence them; an audio file of your own plays
-  regardless.
+  none, or an audio file.
 - **Play sounds for group messages**: when off, only mentions and replies to
   you make a sound in groups.
 - **Limit repeat notifications**: off by default. Choose **Direct messages**,
@@ -229,17 +214,11 @@ name or description, in the interface language or in English.
 - **Keep running when the window closes** (Linux and Windows): keep WhatsVoid
   linked in the tray. With this off WhatsVoid has no tray icon; an icon already
   there leaves at the next start.
-- **Show in the menu bar** (macOS): the menu bar icon. Closing the window
-  always keeps WhatsVoid running in the Dock, which reopens it; **Quit**
-  (Command+Q) quits. With this off WhatsVoid has no menu bar icon; an icon
-  already there leaves at the next start, and **Start at login** opens the
-  window, since the Dock cannot bring back a window that was never made.
 - **Start at login**: start in the tray without a window, where the platform
   supports it. If the desktop's tray is not up yet, WhatsVoid waits up to 30
   seconds for it, then opens the window, since a desktop without a tray could
-  not bring it back. On macOS this is a login item under System Settings >
-  General > Login Items, which macOS may ask you to allow there; inside a
-  Flatpak the desktop's background portal asks first.
+  not bring it back. Inside a Flatpak the desktop's background portal asks
+  first.
 - **Check for updates**: ask GitHub once a day whether a newer release exists.
 - **Download updates automatically**: download and verify a new release in the
   background; restarting stays your choice. Package managers and Flatpak update
@@ -320,8 +299,7 @@ Release builds also carry GitHub provenance attestations
 (`gh attestation verify FILE -R lithxzl04/whatsvoid`).
 
 The in-app updater handles portable downloads (keep `whatsvoid-portable.txt`
-beside the executable), the Windows installer, and the macOS app in
-Applications. AUR, DEB, RPM, Flatpak, Nix, Cargo, and Homebrew installations
+beside the executable). AUR, DEB, RPM, Flatpak, Nix, and Cargo installations
 update through their package manager; an AppImage is replaced by downloading
 the new one.
 

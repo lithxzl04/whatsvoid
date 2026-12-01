@@ -456,18 +456,6 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
             let row = ui.horizontal(|ui| {
                 // Give both rows a fixed height so their contents align.
                 ui.set_min_height(HEADER_ROW);
-                // With no chat list beside it, the header clears the traffic
-                // lights itself.
-                if narrow && theme::macos_chrome(ui.ctx()) {
-                    ui.add_space(theme::traffic_light_inset(ui.ctx()));
-                } else if app.sidebar_mode() == crate::model::SidebarDisplayMode::CollapsedIconsOnly
-                    && app.page == crate::model::Page::Chats
-                    && !super::macos_title_strip(app, ui.ctx())
-                {
-                    // Beside the rail alone, the lights reach over this header,
-                    // unless they have the strip above it.
-                    ui.add_space(super::rail::lights_overhang(ui.ctx()));
-                }
                 ui.add_space(room.left);
                 let picture = app.avatar(&chat.id);
                 let (subtitle, color) = subtitle(app, chat);

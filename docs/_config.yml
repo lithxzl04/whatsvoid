@@ -1,6 +1,6 @@
 title: WhatsVoid
 whatsvoid_version: "0.21.3"
-description: A fast, lightweight WhatsApp app for Linux, macOS, and Windows.
+description: A fast, lightweight WhatsApp app for Linux.
 lang: en-US
 timezone: Europe/Berlin
 url: https://zapfast.rocks
@@ -63,7 +63,7 @@ jekyll_vitepress:
     title: WhatsVoid
     description: >-
       Documentation for WhatsVoid, a native WhatsApp client for chats, voice
-      messages, attachments, and notifications on Linux, macOS, and Windows.
+      messages, attachments, and notifications on Linux.
     full: true
     details: >-
       Covers installation, phone linking, everyday use, settings, and the

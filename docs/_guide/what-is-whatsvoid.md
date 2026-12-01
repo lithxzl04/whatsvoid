@@ -47,9 +47,8 @@ RAM, compared with 1.13 GB for WhatsApp Web and its Chromium processes.
   WhatsApp profile names for chats, mentions, replies, and notifications.
 - **Runs in the background.** Closing the window keeps WhatsVoid in the system
   tray. Notifications can show the chat picture and open the chat at the
-  message they announced. Supported desktops show the unread count on the app
-  icon in the taskbar or the macOS Dock; on Windows, the count appears while the window
-  has a taskbar button. Muting a chat also mutes it on your phone.
+  message they announced. Supported desktops show the unread count on the
+  tray icon. Muting a chat also mutes it on your phone.
 - **Keeps several numbers.** Link more than one WhatsApp number and switch
   between them in one window.
 - **Keeps chats private on this computer.** The archive is encrypted with a

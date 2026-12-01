@@ -1,6 +1,5 @@
-//! Camera capture for video calls, on every platform: Video4Linux through
-//! linuxvideo on Linux, AVFoundation on macOS and Media Foundation on Windows
-//! through nokhwa.
+//! Camera capture for video calls: Video4Linux, read in Rust through
+//! linuxvideo.
 //!
 //! A camera hands over frames in its own format (YU12/I420, YUYV, NV12, MJPEG, RGB or
 //! grey) and at its own size. [`Source`] asks for the mode that best fits the
@@ -562,7 +561,6 @@ fn view(shared: &Shared, repaint: &egui::Context) {
 }
 
 /// Video4Linux, read in Rust through linuxvideo.
-#[cfg(target_os = "linux")]
 mod backend {
     use super::{Mode, Pixel};
     use linuxvideo::format::{FrameIntervals, FrameSizes, PixFormat, PixelFormat};
@@ -764,174 +762,6 @@ mod backend {
             let format = PixelFormat::from_fourcc(*b"YU12");
             assert_eq!(pixel(format), Some(Pixel::I420));
             assert_eq!(fourcc(Pixel::I420), format);
-        }
-    }
-}
-
-/// AVFoundation on macOS and Media Foundation on Windows, through nokhwa.
-#[cfg(not(target_os = "linux"))]
-mod backend {
-    use super::{Mode, Pixel};
-    use nokhwa::utils::{
-        ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType,
-        Resolution,
-    };
-
-    /// The layouts this module reads, as nokhwa names them.
-    static READABLE: [FrameFormat; 6] = [
-        FrameFormat::NV12,
-        FrameFormat::YUYV,
-        FrameFormat::MJPEG,
-        FrameFormat::RAWRGB,
-        FrameFormat::RAWBGR,
-        FrameFormat::GRAY,
-    ];
-
-    /// How long a person is given to answer macOS's camera permission prompt.
-    #[cfg(target_os = "macos")]
-    const PERMISSION_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
-
-    fn pixel(format: FrameFormat) -> Pixel {
-        match format {
-            FrameFormat::NV12 => Pixel::Nv12,
-            FrameFormat::YUYV => Pixel::Yuyv,
-            FrameFormat::MJPEG => Pixel::Mjpeg,
-            FrameFormat::RAWRGB => Pixel::Rgb,
-            FrameFormat::RAWBGR => Pixel::Bgr,
-            FrameFormat::GRAY => Pixel::Gray,
-        }
-    }
-
-    fn frame_format(pixel: Pixel) -> &'static FrameFormat {
-        let at = match pixel {
-            Pixel::I420 => unreachable!("YU12 is only enumerated by the Linux backend"),
-            Pixel::Nv12 => 0,
-            Pixel::Yuyv => 1,
-            Pixel::Mjpeg => 2,
-            Pixel::Rgb => 3,
-            Pixel::Bgr => 4,
-            Pixel::Gray => 5,
-        };
-        &READABLE[at]
-    }
-
-    pub fn list() -> Vec<(String, String)> {
-        match nokhwa::query(ApiBackend::Auto) {
-            Ok(found) => found
-                .into_iter()
-                .map(|info| (info.index().to_string(), info.human_name()))
-                .collect(),
-            Err(error) => {
-                log::warn!("[CALL] the cameras could not be listed: {error}");
-                Vec::new()
-            }
-        }
-    }
-
-    /// Asks macOS for the camera, once, and waits for the answer.
-    #[cfg(target_os = "macos")]
-    fn authorize() -> Result<(), String> {
-        if nokhwa::nokhwa_check() {
-            return Ok(());
-        }
-        let (answer, answered) = std::sync::mpsc::channel();
-        let answer = std::sync::Mutex::new(answer);
-        nokhwa::nokhwa_initialize(move |granted| {
-            if let Ok(answer) = answer.lock() {
-                let _ = answer.send(granted);
-            }
-        });
-        match answered.recv_timeout(PERMISSION_WAIT) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err("macOS did not allow WhatsVoid to use the camera".to_owned()),
-            Err(_) => Err("macOS did not answer whether the camera may be used".to_owned()),
-        }
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn authorize() -> Result<(), String> {
-        Ok(())
-    }
-
-    pub struct Camera {
-        camera: nokhwa::Camera,
-        mode: Mode,
-    }
-
-    impl Camera {
-        pub fn open(id: &str, budget: (usize, usize), fps: u32) -> Result<Self, String> {
-            authorize()?;
-            // The id is what `list` wrote: a number for an index, else the
-            // platform's own identifier.
-            let index = match id.parse::<u32>() {
-                Ok(number) => CameraIndex::Index(number),
-                Err(_) => CameraIndex::String(id.to_owned()),
-            };
-            let any = RequestedFormat::with_formats(RequestedFormatType::None, &READABLE);
-            let mut camera = nokhwa::Camera::new(index, any)
-                .map_err(|error| format!("the camera could not be opened: {error}"))?;
-            let modes: Vec<Mode> = camera
-                .compatible_camera_formats()
-                .map_err(|error| format!("the camera's formats could not be read: {error}"))?
-                .into_iter()
-                .map(|format| Mode {
-                    width: format.resolution().width(),
-                    height: format.resolution().height(),
-                    fps: format.frame_rate(),
-                    pixel: pixel(format.format()),
-                })
-                .collect();
-            if let Some(chosen) = super::choose_mode(&modes, budget, fps) {
-                let format = CameraFormat::new(
-                    Resolution::new(chosen.width, chosen.height),
-                    *frame_format(chosen.pixel),
-                    chosen.fps,
-                );
-                let exact = RequestedFormat::with_formats(
-                    RequestedFormatType::Exact(format),
-                    std::slice::from_ref(frame_format(chosen.pixel)),
-                );
-                if let Err(error) = camera.set_camera_requset(exact) {
-                    log::warn!("[CALL] the camera kept its own format: {error}");
-                }
-            }
-            camera
-                .open_stream()
-                .map_err(|error| format!("the camera could not start: {error}"))?;
-            let format = camera.camera_format();
-            let mode = Mode {
-                width: format.resolution().width(),
-                height: format.resolution().height(),
-                fps: format.frame_rate(),
-                pixel: pixel(format.format()),
-            };
-            Ok(Self { camera, mode })
-        }
-
-        pub fn mode(&self) -> Mode {
-            self.mode
-        }
-
-        /// Waits for a frame and hands it to `convert`.
-        pub fn read<R>(
-            &mut self,
-            convert: impl FnOnce(Pixel, &[u8], usize, usize, usize) -> R,
-        ) -> Result<R, String> {
-            let frame = self.camera.frame().map_err(|error| error.to_string())?;
-            let resolution = frame.resolution();
-            Ok(convert(
-                pixel(frame.source_frame_format()),
-                frame.buffer(),
-                resolution.width() as usize,
-                resolution.height() as usize,
-                resolution.width() as usize,
-            ))
-        }
-
-        pub fn stop(&mut self) {
-            if let Err(error) = self.camera.stop_stream() {
-                log::debug!("[CALL] the camera stream did not stop cleanly: {error}");
-            }
         }
     }
 }

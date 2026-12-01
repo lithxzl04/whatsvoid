@@ -969,12 +969,6 @@ pub struct App {
     /// A hidden start whose tray item no panel shows yet waits until then
     /// for one to appear, and shows the window if none has (#429).
     tray_wait: Option<Instant>,
-    /// The last click on the Windows tray icon that did something.
-    tray_clicked: Option<Instant>,
-    /// Whether the window has the desktop's focus, as of the last frame.
-    has_focus: bool,
-    /// When the window last lost the focus.
-    focus_left: Option<Instant>,
     /// Whether this session draws through Wayland, where a compositor ignores
     /// a programmatic focus or unminimize request and the window is closed and
     /// reopened instead.
@@ -1258,17 +1252,10 @@ impl Pending {
 /// app's request to focus or unminimize one of its own windows: winit's
 /// Wayland `focus_window` is a no-op and `set_minimized(false)` only warns.
 /// Mirrors winit's own choice: Wayland when either variable is non-empty.
-#[cfg(target_os = "linux")]
 fn wayland_session() -> bool {
     ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
         .into_iter()
         .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
-}
-
-/// Wayland is Linux-only; elsewhere a window focuses and restores normally.
-#[cfg(not(target_os = "linux"))]
-fn wayland_session() -> bool {
-    false
 }
 
 /// The app outlives its window: closing it with "keep running" on hides
@@ -1345,22 +1332,9 @@ const TRAY_SHOW: &str = "show";
 const TRAY_LOCK: &str = "lock";
 const TRAY_QUIT: &str = "quit";
 
-/// Whether the tray's `Event::Show` is a click on the tray icon, which should
-/// toggle the window as Linux's left click does. Windows only: on macOS it is
-/// a Dock click, which only ever shows it.
-const TRAY_CLICK_TOGGLES: bool = cfg!(windows);
-/// Pressing the Windows tray icon takes the focus from the window before the
-/// release reports the click, so a window that lost it this recently counts
-/// as in front.
-const TRAY_FOCUS_GRACE: Duration = Duration::from_millis(600);
-/// Windows reports each release of a double-click, one on either side of a
-/// new window: the second one must not undo the first.
-const TRAY_DOUBLE_CLICK: Duration = Duration::from_millis(500);
-
 /// What a tray click asks for: a left click on Linux, or the menu's first
-/// entry, toggles the window, and a left click on Windows does through
-/// [`App::tray_click`]; a Dock click on macOS shows it. Clicking the macOS
-/// menu-bar icon opens its menu.
+/// entry, toggles the window; a Dock click on macOS shows it. Clicking the
+/// macOS menu-bar icon opens its menu.
 fn tray_action(event: fastframe_tray::Event, window_hidden: bool) -> Option<Action> {
     use fastframe_tray::Event;
     Some(match event {
@@ -1860,9 +1834,6 @@ impl App {
             hide_intent: false,
             wants_show: false,
             tray_wait: None,
-            tray_clicked: None,
-            has_focus: false,
-            focus_left: None,
             wayland: wayland_session(),
             reopen: false,
             control_commands: None,
@@ -2373,47 +2344,8 @@ impl App {
             return;
         };
         for event in events {
-            let action = if TRAY_CLICK_TOGGLES && event == fastframe_tray::Event::Show {
-                self.tray_click(Instant::now())
-            } else {
-                tray_action(event, hidden)
-            };
-            self.actions.extend(action);
+            self.actions.extend(tray_action(event, hidden));
         }
-    }
-
-    /// What a click on the Windows tray icon asks for: hide the window when
-    /// it is in front, or else bring it up (also when it is open behind
-    /// others). The second release of a double-click asks for nothing.
-    fn tray_click(&mut self, now: Instant) -> Option<Action> {
-        if self
-            .tray_clicked
-            .is_some_and(|clicked| now.duration_since(clicked) < TRAY_DOUBLE_CLICK)
-        {
-            return None;
-        }
-        self.tray_clicked = Some(now);
-        let lost_focus_just_now = self
-            .focus_left
-            .is_some_and(|left| now.duration_since(left) < TRAY_FOCUS_GRACE);
-        Some(
-            if !self.window_hidden && (self.has_focus || lost_focus_just_now) {
-                Action::HideWindow
-            } else {
-                Action::ShowWindow
-            },
-        )
-    }
-
-    /// Follows the window's own focus, which `window_focused` does not: that
-    /// one stays false behind the app lock.
-    fn track_focus(&mut self, ctx: &egui::Context, now: Instant) {
-        let focused =
-            !self.window_hidden && ctx.input(|input| input.viewport().focused) == Some(true);
-        if self.has_focus && !focused {
-            self.focus_left = Some(now);
-        }
-        self.has_focus = focused;
     }
 
     /// Makes the tray item once "Keep running when the window closes" asks
@@ -2494,25 +2426,11 @@ impl App {
     /// Whether the desktop's panel is dark, where that can be known. GNOME's
     /// top bar is dark in light mode too; other Linux panels follow the
     /// desktop's colour scheme.
-    #[cfg(target_os = "linux")]
     fn panel_is_dark(&self) -> Option<bool> {
         if fastframe_desktop::is_gnome() {
             return Some(true);
         }
         self.system_appearance.as_ref()?.dark()
-    }
-
-    /// Whether the taskbar is dark, which Windows sets apart from the apps'
-    /// light or dark mode.
-    #[cfg(windows)]
-    fn panel_is_dark(&self) -> Option<bool> {
-        crate::util::windows_taskbar_dark()
-    }
-
-    /// The macOS menu bar recolours its template icon by itself.
-    #[cfg(not(any(target_os = "linux", windows)))]
-    fn panel_is_dark(&self) -> Option<bool> {
-        None
     }
 
     fn handle_control_commands(&mut self) {
@@ -2825,11 +2743,6 @@ impl App {
         // focus in the last one does not hold it back from the composer.
         self.messages_focused = false;
         self.refocus_composer(ctx);
-        // Before the tray: muda keeps the first menu handler it is given, and
-        // the tray installs one when it makes its item on the first window.
-        // Ours hands the tray its own events (#215).
-        #[cfg(target_os = "macos")]
-        crate::macos::attach(ctx);
         // The Dock first: on the first window the tray's item takes the
         // Dock's clicks over, and both are read.
         if let Some(dock) = &mut self.dock {
@@ -10249,7 +10162,7 @@ impl App {
                     // Decorations are fixed when a window is made. Replace
                     // the window, keeping the chat, the link and any call:
                     // the shell opens the next one at once.
-                    if cfg!(any(windows, target_os = "linux")) && !self.window_hidden {
+                    if cfg!(target_os = "linux") && !self.window_hidden {
                         self.reopen = true;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
@@ -11076,10 +10989,7 @@ impl App {
         }
         self.report_presence();
         self.handle_power();
-        self.track_focus(ctx, Instant::now());
         self.handle_tray();
-        #[cfg(target_os = "macos")]
-        self.actions.extend(crate::macos::drain(self.window_hidden));
         self.handle_control_commands();
         self.poll_custom_themes();
         let wallpaper = self.account().settings.wallpaper_image.clone();
@@ -11357,13 +11267,6 @@ impl App {
         if let Some(badge) = &mut self.badge {
             badge.set(count);
         }
-    }
-
-    /// The unread chat count for the Windows taskbar overlay, which the window
-    /// applies itself; `None` in demo and test runs.
-    #[cfg(target_os = "windows")]
-    pub fn taskbar_badge_count(&self) -> Option<u32> {
-        self.badge.as_ref()?.count()
     }
 
     /// Pauses other apps' music while recording or playing audio, as the
@@ -12093,19 +11996,6 @@ impl App {
         // was said, so the log keeps them for bug reports (#382).
         log::warn!("recording failed: {error}");
         self.toast_error(format!("Could not record: {error}"));
-    }
-
-    /// Replace a macOS window when the selected theme needs a different surface.
-    #[cfg(target_os = "macos")]
-    pub fn match_window_transparency(&mut self, ctx: &egui::Context, transparent: bool) {
-        let wanted = crate::backdrop::transparent_window(
-            self.palette.vibrant(),
-            self.palette.window.a() < 255,
-        );
-        if wanted != transparent && !self.reopen && !self.window_hidden {
-            self.reopen = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
     }
 
     pub fn frame_ui(&mut self, ui: &mut egui::Ui) {
@@ -16558,42 +16448,9 @@ mod tests {
     }
 
     #[test]
-    fn a_windows_tray_click_hides_a_window_in_front_and_shows_one_behind() {
-        let mut app = app();
-        let start = Instant::now();
-        let later = |millis| start + Duration::from_millis(millis);
-        // Open behind other windows: brought up.
-        assert!(matches!(app.tray_click(start), Some(Action::ShowWindow)));
-        // The second release of that click, on the window it just showed.
-        app.has_focus = true;
-        assert!(app.tray_click(later(200)).is_none());
-        // In front, with the press having taken the focus just before.
-        app.has_focus = false;
-        app.focus_left = Some(later(900));
-        assert!(matches!(
-            app.tray_click(later(1000)),
-            Some(Action::HideWindow)
-        ));
-        // Hidden meanwhile: however recently it had the focus, it comes back.
-        app.window_hidden = true;
-        assert!(matches!(
-            app.tray_click(later(1600)),
-            Some(Action::ShowWindow)
-        ));
-        // Left long ago for another window: brought up, not hidden.
-        app.window_hidden = false;
-        assert!(matches!(
-            app.tray_click(later(2600)),
-            Some(Action::ShowWindow)
-        ));
-    }
-
-    #[test]
     fn demo_and_test_runs_do_not_publish_a_taskbar_badge() {
         let app = app();
         assert!(app.badge.is_none());
-        #[cfg(target_os = "windows")]
-        assert!(app.taskbar_badge_count().is_none());
     }
 
     /// Every account reconnects when the system reports a wake, and a sleep
@@ -18979,7 +18836,7 @@ mod tests {
         assert!(!app.settings.custom_titlebar, "off by default");
         app.apply(Action::SetCustomTitlebar(true), &ctx);
         assert!(app.settings.custom_titlebar);
-        let replaced = cfg!(any(windows, target_os = "linux"));
+        let replaced = cfg!(target_os = "linux");
         assert_eq!(app.reopen, replaced);
         assert_eq!(app.closed() == Closed::Reopen, replaced);
 
@@ -19042,33 +18899,6 @@ mod tests {
                     if message == "m1" && gone == path
             ))
         );
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn switching_transparency_reopens_the_window_without_losing_the_chat() {
-        use fastframe_shell::{Closed, Resident};
-        let ctx = egui::Context::default();
-        let mut app = app();
-        app.open_chat = Some("test-chat".into());
-        app.palette = crate::theme::Palette::messages();
-        app.match_window_transparency(&ctx, false);
-        assert_eq!(app.closed(), Closed::Reopen);
-        assert_eq!(app.open_chat.as_deref(), Some("test-chat"));
-
-        app.reopen = false;
-        app.match_window_transparency(&ctx, true);
-        assert!(!app.reopen, "a matching window stays open");
-        app.palette = crate::theme::Palette::dark();
-        app.match_window_transparency(&ctx, true);
-        assert_eq!(app.closed(), Closed::Reopen);
-        assert_eq!(app.open_chat.as_deref(), Some("test-chat"));
-
-        app.reopen = false;
-        app.window_hidden = true;
-        app.palette = crate::theme::Palette::messages();
-        app.match_window_transparency(&ctx, false);
-        assert!(!app.reopen, "a hidden window needs no replacement");
     }
 
     #[test]
@@ -19776,6 +19606,9 @@ mod tests {
         use crate::updates::{DownloadState, Installation, Kind, Prepared};
         let mut app = app();
         let ctx = egui::Context::default();
+        // Update checking is off by default; this test exercises the separate
+        // download-automatically opt-in, so turn checking on.
+        app.settings.check_for_updates = true;
         app.update = Some(crate::updates::Release {
             version: "99.0.0".into(),
             url: "https://github.com/lithxzl04/whatsvoid/releases/latest".into(),

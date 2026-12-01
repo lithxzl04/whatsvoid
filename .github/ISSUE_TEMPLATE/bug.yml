@@ -9,7 +9,6 @@ body:
 
         - Linux: `~/.local/state/whatsvoid/whatsvoid.log`
         - macOS: `~/Library/Application Support/me.paolino.whatsvoid/whatsvoid.log`
-        - Windows: `%LOCALAPPDATA%\paolino\whatsvoid\data\whatsvoid.log`
 
         If the app crashed or vanished, include `panic.log` from the same folder.
         The log leaves out message contents and phone numbers. Do not attach
@@ -18,7 +17,7 @@ body:
     id: version
     attributes:
       label: WhatsVoid version and how you installed it
-      placeholder: "0.16.2 from the AUR / the DMG / the Windows installer / the Flatpak bundle"
+      placeholder: "0.16.2 from the AUR / the DMG / the Flatpak bundle / built from source"
     validations:
       required: true
   - type: dropdown
@@ -28,7 +27,6 @@ body:
       options:
         - Linux
         - macOS
-        - Windows
     validations:
       required: true
   - type: input
@@ -36,7 +34,7 @@ body:
     attributes:
       label: System details
       description: Distribution and desktop on Linux, or the OS version.
-      placeholder: "Arch, Hyprland / macOS 15.6 / Windows 11 24H2"
+      placeholder: "Arch, Hyprland / macOS 15.6"
     validations:
       required: true
   - type: textarea
