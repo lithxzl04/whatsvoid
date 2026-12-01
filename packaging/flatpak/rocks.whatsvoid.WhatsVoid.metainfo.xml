@@ -9,7 +9,7 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT AND GPL-2.0-only</project_license>
   <description>
-    <p>A native WhatsApp companion for Linux, macOS and Windows, written in Rust
+    <p>A native WhatsApp companion for Linux, written in Rust
     without a browser engine. Link your phone to read and send messages.</p>
     <p>Browse chats, search your local archive, send attachments and voice messages,
     and use emoji, GIFs and stickers. Closing the window can keep the connection
@@ -17,10 +17,10 @@
     with WhatsApp or Meta.</p>
   </description>
   <launchable type="desktop-id">rocks.whatsvoid.WhatsVoid.desktop</launchable>
-  <url type="homepage">https://zapfast.rocks/</url>
-  <url type="bugtracker">https://github.com/crmne/zapfast/issues</url>
-  <url type="help">https://zapfast.rocks/getting-started/</url>
-  <url type="vcs-browser">https://github.com/crmne/zapfast</url>
+  <url type="homepage">https://github.com/lithxzl04/whatsvoid</url>
+  <url type="bugtracker">https://github.com/lithxzl04/whatsvoid/issues</url>
+  <url type="help">https://github.com/lithxzl04/whatsvoid/blob/main/docs/_guide/getting-started.md</url>
+  <url type="vcs-browser">https://github.com/lithxzl04/whatsvoid</url>
   <screenshots>
     <screenshot type="default">
       <caption>A conversation with pictures, voice messages and replies</caption>
