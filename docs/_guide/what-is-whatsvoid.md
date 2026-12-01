@@ -5,7 +5,7 @@ redirect_from:
   - /what-is-whatsvoid/
 nav_order: 0
 seo:
-  title: What is ZapFast? An Open-Source WhatsApp Client
+  title: What is WhatsVoid? An Open-Source WhatsApp Client
 ---
 
 ## Why WhatsVoid

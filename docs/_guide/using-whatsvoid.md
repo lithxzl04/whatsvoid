@@ -46,7 +46,7 @@ for any mention. Edits update the visible mentions. Editing an existing `@all`
 mention does not notify everyone again; adding `@all` in an edit requests a new
 notification. Forwarding or quoting an `@all` message does not notify everyone
 again. A forwarded message notifies nobody it mentions: each mention is
-written out as the name that person has in ZapFast (their contact name, the
+written out as the name that person has in WhatsVoid (their contact name, the
 name on their profile, or their number).
 A group where an unread message mentions you, or everyone, shows **@**
 beside its unread count in the chat list, even when muted, and opening it shows
@@ -735,7 +735,7 @@ even if some have scrolled off-screen. Attachments contribute a text label and
 any caption; their files are not copied. Copying keeps the selection open.
 
 On Wayland, copied text stays on the clipboard after the window closes to the
-tray, so it can be pasted into other apps while ZapFast keeps running in the
+tray, so it can be pasted into other apps while WhatsVoid keeps running in the
 background. This needs a desktop that supports clipboard data-control
 (Hyprland, wlroots desktops, KDE, sway). Where it is missing, GNOME among them,
 the clipboard is only available while the window is open.

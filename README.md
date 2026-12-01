@@ -91,8 +91,7 @@ read what WhatsVoid has already stored. See
 ## Guides and help
 
 The manual is in this repository under [`docs/`](docs/). It came from
-upstream, so it is written for ZapFast under its own name; the behaviour it
-describes is WhatsVoid's. Upstream's rendered copy is at
+upstream. Upstream's rendered copy is at
 **[zapfast.rocks](https://zapfast.rocks/)**.
 
 | You want to… | Read |
