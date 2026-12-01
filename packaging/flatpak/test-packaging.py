@@ -13,7 +13,7 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-APP_ID = "rocks.whatsvoid.WhatsVoid"
+APP_ID = "io.github.lithxzl04.WhatsVoid"
 
 
 class FlatpakPackaging(unittest.TestCase):

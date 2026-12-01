@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>rocks.whatsvoid.WhatsVoid</id>
+  <id>io.github.lithxzl04.WhatsVoid</id>
   <name>WhatsVoid</name>
   <summary>A native WhatsApp client</summary>
-  <developer id="me.paolino">
-    <name>Carmine Paolino</name>
+  <developer id="io.github.lithxzl04">
+    <name>lithxzl04</name>
   </developer>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT AND GPL-2.0-only</project_license>
@@ -16,7 +16,7 @@
     running in the system tray. WhatsVoid is an independent project, not affiliated
     with WhatsApp or Meta.</p>
   </description>
-  <launchable type="desktop-id">rocks.whatsvoid.WhatsVoid.desktop</launchable>
+  <launchable type="desktop-id">io.github.lithxzl04.WhatsVoid.desktop</launchable>
   <url type="homepage">https://github.com/lithxzl04/whatsvoid</url>
   <url type="bugtracker">https://github.com/lithxzl04/whatsvoid/issues</url>
   <url type="help">https://github.com/lithxzl04/whatsvoid/blob/main/docs/_guide/getting-started.md</url>

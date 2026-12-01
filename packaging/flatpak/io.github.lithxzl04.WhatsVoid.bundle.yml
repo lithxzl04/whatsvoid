@@ -1,7 +1,7 @@
 # The release workflow's Flatpak: the binary the Linux job built, packaged
-# into the same sandbox as rocks.whatsvoid.WhatsVoid.yml describes. The
+# into the same sandbox as io.github.lithxzl04.WhatsVoid.yml describes. The
 # job unpacks the release tarball into built/ beside this file first.
-id: rocks.whatsvoid.WhatsVoid
+id: io.github.lithxzl04.WhatsVoid
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
@@ -24,15 +24,15 @@ modules:
     buildsystem: simple
     build-commands:
       - install -Dm755 whatsvoid /app/bin/whatsvoid
-      - install -Dm644 packaging/applications/*.desktop /app/share/applications/rocks.whatsvoid.WhatsVoid.desktop
-      - sed -i 's/^Icon=.*$/Icon=rocks.whatsvoid.WhatsVoid/;s/^StartupWMClass=whatsvoid$/StartupWMClass=rocks.whatsvoid.WhatsVoid/' /app/share/applications/rocks.whatsvoid.WhatsVoid.desktop
-      - install -Dm644 packaging/icons/whatsvoid.svg /app/share/icons/hicolor/scalable/apps/rocks.whatsvoid.WhatsVoid.svg
-      - install -Dm644 packaging/flatpak/rocks.whatsvoid.WhatsVoid.metainfo.xml /app/share/metainfo/rocks.whatsvoid.WhatsVoid.metainfo.xml
+      - install -Dm644 packaging/applications/*.desktop /app/share/applications/io.github.lithxzl04.WhatsVoid.desktop
+      - sed -i 's/^Icon=.*$/Icon=io.github.lithxzl04.WhatsVoid/;s/^StartupWMClass=whatsvoid$/StartupWMClass=io.github.lithxzl04.WhatsVoid/' /app/share/applications/io.github.lithxzl04.WhatsVoid.desktop
+      - install -Dm644 packaging/icons/whatsvoid.svg /app/share/icons/hicolor/scalable/apps/io.github.lithxzl04.WhatsVoid.svg
+      - install -Dm644 packaging/flatpak/io.github.lithxzl04.WhatsVoid.metainfo.xml /app/share/metainfo/io.github.lithxzl04.WhatsVoid.metainfo.xml
       - install -Dm644 LICENSE /app/share/licenses/whatsvoid/LICENSE
     sources:
       - type: dir
         path: built
       # Metainfo belongs to this packaging checkout, not the portable archive.
       - type: file
-        path: rocks.whatsvoid.WhatsVoid.metainfo.xml
+        path: io.github.lithxzl04.WhatsVoid.metainfo.xml
         dest: packaging/flatpak

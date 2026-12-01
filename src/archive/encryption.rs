@@ -29,6 +29,7 @@ pub(super) fn key_for(path: &Path) -> Result<Zeroizing<[u8; 32]>> {
     fs::create_dir_all(parent)?;
     let store = platform_store()?;
     let entry = store
+        // The first Flatpak ID, kept after the rename: archives are keyed under it.
         .build("rocks.whatsvoid.WhatsVoid", &identity_for(parent)?, None)
         .map_err(keyring_error)
         .context("The OS keyring could not open WhatsVoid's archive key")?;

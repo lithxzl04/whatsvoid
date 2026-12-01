@@ -582,7 +582,9 @@ protocol. These notes are for coding agents and new contributors.
   changes and recover favourites synced before support was added.
 - WhatsVoid adopts no data from ZapFast or its earlier names: it keeps its own
   folders (`ProjectDirs` name `whatsvoid`), keyring service
-  (`rocks.whatsvoid.WhatsVoid`), single-instance identity (`whatsvoid:`) and
+  (`rocks.whatsvoid.WhatsVoid`, the first Flatpak ID; the Flatpak is now
+  `io.github.lithxzl04.WhatsVoid`, but the keyring name must not follow it or
+  existing archives lose their key), single-instance identity (`whatsvoid:`) and
   legacy port, so the two apps install side by side and neither takes over the
   other's linked device. The only move `src/paths.rs` makes is the
   single-account layout into `accounts/1/` described above; its
