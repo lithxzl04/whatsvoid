@@ -1,5 +1,14 @@
 # Update signatures
 
+> **Status:** this fork publishes no signed releases yet. The embedded
+> publisher keys are still upstream's (only upstream can sign for them), the
+> `release-signing` environment and the signing/release workflows were removed
+> with the rest of the release automation, and automatic update checks are off
+> by default (see `src/updates.rs` and `Settings::check_for_updates`). Before
+> this fork can ship self-updates it must generate its own key pair, replace
+> the embedded keys, and re-establish a signing workflow. The document below
+> describes how that signing works and is kept as a reference for doing so.
+
 WhatsVoid verifies `checksums.txt.sig`, a raw 64-byte Ed25519 signature over the
 exact bytes of `checksums.txt`, before parsing checksums or downloading a package.
 The trusted 32-byte public key is embedded from `assets/update-public-key.hex`

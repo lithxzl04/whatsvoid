@@ -4,6 +4,14 @@
 //! downloads and verifies the update against the publisher signature, and
 //! hands it to a helper that installs it and rolls back if it does not start.
 //! WhatsVoid keeps its names, its key, its proxy and its interface.
+//!
+//! This fork publishes no signed releases of its own yet: the embedded
+//! publisher keys below are still upstream's, which only upstream can sign
+//! for, so a release tagged here could not be verified. Until the maintainer
+//! generates this fork's own key pair and a signing release workflow (see the
+//! keys below), automatic update checks stay off by default
+//! (`Settings::check_for_updates`), and installs come from source or a
+//! package manager.
 
 pub use fastframe_update::{
     CHECK_INTERVAL, DownloadState, Installation, Kind, Prepared, Release, Source, Unsupported,
