@@ -1,12 +1,8 @@
----
-title: Getting Started
-description: Install WhatsVoid, link your phone, and load chat history.
-nav_order: 2
----
+# Getting started
 
 ## Install
 
-The [Download page](/download/) has install instructions for Linux.
+[Install](install.md) covers Nix, the AUR, and building with Cargo.
 
 Or build from source with a recent stable [Rust](https://rustup.rs):
 
@@ -91,3 +87,7 @@ WhatsVoid asks your phone for older messages. The phone must be online.
 
 Use WhatsApp's **Message yourself** chat to try messages, reactions, edits,
 voice messages, and attachments privately.
+
+---
+
+← [Install](install.md) · [Docs home](../README.md) · [Messages](messages.md) →

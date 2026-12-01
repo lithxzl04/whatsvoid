@@ -8,9 +8,9 @@
 > it; the `native-packages` commands still work locally once the gem is
 > installed, but the CI, signing and publishing steps do not exist here yet.
 > To install WhatsVoid today, build from source (see
-> [the download page](docs/_guide/download.md)).
+> [Install](docs/guide/install.md)).
 
-[`native-packages.yaml`](native-packages.yaml) is the packaging configuration:
+`native-packages.yaml` (removed here, see the note above) was the packaging configuration:
 it pins the shared CLI and nFPM versions and declares Linux amd64/arm64 inputs,
 DEB/RPM/AppImage contents, dependencies, recipe templates and downstream repositories.
 Application assets and native recipes stay in `packaging/`.

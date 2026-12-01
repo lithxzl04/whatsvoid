@@ -1,8 +1,4 @@
----
-title: How it links
-description: How WhatsVoid links, when it needs the phone, and what it stores locally.
-nav_order: 1
----
+# How it links
 
 ## A companion device
 
@@ -39,14 +35,18 @@ changes take precedence, including removing a star or pin.
 ## What stays local
 
 The message archive, media, and session keys stay on your computer.
-[Settings & Files](/settings-and-files/) lists their paths. WhatsVoid connects
+[Settings & Files](settings-and-files.md) lists their paths. WhatsVoid connects
 to WhatsApp's servers, GIPHY for the GIF picker and search, and Signal's sticker
 CDN when you import a Signal sticker pack. While you write a link in a new text
 message, it also contacts that link's site, and whichever site the page names
-for its picture, to build a [preview](/using-whatsvoid/#writing). It has no
+for its picture, to build a [preview](../guide/messages.md#writing). It has no
 telemetry. It also asks
 `api.github.com` once a day whether a newer release exists; you can turn this
 off in Settings. Downloading an update fetches release files from GitHub.
 
 Unlinking from Settings tells the phone to forget the device and deletes
 the local archive and caches.
+
+---
+
+← [Making a theme](themes.md) · [Docs home](../README.md) · [Benchmarks](benchmarks.md) →

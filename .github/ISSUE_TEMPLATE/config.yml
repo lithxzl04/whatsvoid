@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/lithxzl04/whatsvoid/blob/main/CONTRIBUTING.md
     about: Check product boundaries and contribution requirements before opening an issue or pull request.
   - name: Documentation
-    url: https://github.com/lithxzl04/whatsvoid/blob/main/docs/_guide/getting-started.md
+    url: https://github.com/lithxzl04/whatsvoid/blob/main/docs/guide/getting-started.md
     about: Install steps, settings, and where WhatsVoid keeps its files and logs.

@@ -19,7 +19,7 @@
   <launchable type="desktop-id">io.github.lithxzl04.WhatsVoid.desktop</launchable>
   <url type="homepage">https://github.com/lithxzl04/whatsvoid</url>
   <url type="bugtracker">https://github.com/lithxzl04/whatsvoid/issues</url>
-  <url type="help">https://github.com/lithxzl04/whatsvoid/blob/main/docs/_guide/getting-started.md</url>
+  <url type="help">https://github.com/lithxzl04/whatsvoid/blob/main/docs/guide/getting-started.md</url>
   <url type="vcs-browser">https://github.com/lithxzl04/whatsvoid</url>
   <screenshots>
     <screenshot type="default">

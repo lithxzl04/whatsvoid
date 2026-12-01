@@ -8,8 +8,8 @@
 
 <p align="center">
   <a href="#install"><strong>Build it</strong></a> ·
-  <a href="docs/_guide/getting-started.md">Getting started</a> ·
-  <a href="docs/_guide/using-whatsvoid.md">User guide</a> ·
+  <a href="docs/guide/getting-started.md">Getting started</a> ·
+  <a href="docs/README.md">Documentation</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
@@ -33,7 +33,7 @@ companion device through
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) and has no browser
 engine. In our Linux test it opens in under a second and uses about 200 MB of
 idle RAM, against 1.13 GB for WhatsApp Web.
-[See the measurements](docs/_reference/benchmarks.md).
+[See the measurements](docs/reference/benchmarks.md).
 
 The interface is available in English, Chinese (Simplified and Traditional),
 Dutch, French, German, Indonesian, Italian, Portuguese (Brazil), Russian,
@@ -70,7 +70,7 @@ https://github.com/user-attachments/assets/2bf86b54-45fc-4add-8de7-c426c3cdad9b
 | Platform | Installation |
 |---|---|
 | **Nix / NixOS** | In a clone: `nix build '.#default'`, then run `./result/bin/whatsvoid`, or `nix profile add '.#default'` to put it on your PATH with its desktop entry and icon. |
-| **Other Linux** | Build from source: `cargo build --release --locked` for the binary, or `cargo install --path .`. See [Getting started](docs/_guide/getting-started.md). |
+| **Other Linux** | Build from source: `cargo build --release --locked` for the binary, or `cargo install --path .`. See [Getting started](docs/guide/getting-started.md). |
 | **Upstream app** | [ZapFast's releases](https://github.com/crmne/zapfast/releases) carry signed builds of the app this is forked from. |
 
 ## Link your phone
@@ -84,24 +84,23 @@ https://github.com/user-attachments/assets/2bf86b54-45fc-4add-8de7-c426c3cdad9b
 
 The link survives restarts, and your phone does not need to stay online to
 read what WhatsVoid has already stored. See
-[Getting started](docs/_guide/getting-started.md) for the full walkthrough and
-[How it links](docs/_reference/how-it-links.md) for the details.
+[Getting started](docs/guide/getting-started.md) for the full walkthrough and
+[How it links](docs/reference/how-it-links.md) for the details.
 
 ## Guides and help
 
-The manual is in this repository under [`docs/`](docs/). It came from
-upstream. Upstream's rendered copy is at
-**[zapfast.rocks](https://zapfast.rocks/)**.
+The manual is in this repository: start at the
+**[documentation home](docs/README.md)**, which lists every page.
 
 | You want to… | Read |
 |---|---|
-| Know what WhatsVoid does and does not do yet | [What is WhatsVoid?](docs/_guide/what-is-whatsvoid.md) |
-| Link your phone or build from source | [Getting started](docs/_guide/getting-started.md) |
-| Learn messages, stickers, polls, and shortcuts | [Using WhatsVoid](docs/_guide/using-whatsvoid.md) |
-| Find settings, stored files, encryption, the app lock, and updates | [Settings and files](docs/_reference/settings-and-files.md) |
-| Make your own theme | [Making a theme](docs/_reference/themes.md) |
-| Understand what stays on this computer | [How it links](docs/_reference/how-it-links.md) |
-| Understand account risk | [Account safety](docs/_guide/what-is-whatsvoid.md#account-safety) |
+| Know what WhatsVoid does and does not do yet | [What is WhatsVoid?](docs/guide/what-is-whatsvoid.md) |
+| Link your phone or build from source | [Getting started](docs/guide/getting-started.md) |
+| Learn messages, stickers, polls, calls, and shortcuts | [Using WhatsVoid](docs/README.md#using-whatsvoid) |
+| Find settings, stored files, encryption, the app lock, and updates | [Settings and files](docs/reference/settings-and-files.md) |
+| Make your own theme | [Making a theme](docs/reference/themes.md) |
+| Understand what stays on this computer | [How it links](docs/reference/how-it-links.md) |
+| Understand account risk | [Account safety](docs/guide/what-is-whatsvoid.md#account-safety) |
 | Report a bug or propose a feature | Read [Contributing](CONTRIBUTING.md), then use the [issue forms](https://github.com/lithxzl04/whatsvoid/issues/new/choose). |
 
 ## Contributing

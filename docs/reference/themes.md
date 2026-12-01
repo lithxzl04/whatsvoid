@@ -1,8 +1,4 @@
----
-title: Making a theme
-description: Write a JSON palette to colour WhatsVoid your way.
-nav_order: 5
----
+# Making a theme
 
 ## Where themes live
 
@@ -87,3 +83,7 @@ WhatsVoid follows each theme change as it happens.
 Elsewhere on Linux it takes the light or dark preference your desktop
 publishes through its settings portal (GNOME, KDE, and Flatpak), and
 switches as soon as you change it.
+
+---
+
+← [Settings and files](settings-and-files.md) · [Docs home](../README.md) · [How it links](how-it-links.md) →

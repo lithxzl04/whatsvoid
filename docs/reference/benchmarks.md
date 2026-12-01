@@ -1,11 +1,4 @@
----
-title: Memory and startup measurements
-description: Four paired Linux runs comparing idle RAM, first-window timing, and observed chat display. Includes the method and downloadable results.
-permalink: /benchmarks/
-nav_order: 4
-seo:
-  title: "Memory and Startup: ZapFast vs WhatsApp Web"
----
+# Benchmarks
 
 > **These are upstream's measurements, not ours.** The ZapFast project
 > (<https://zapfast.rocks/benchmarks/>) made them on 15 September 2026 with
@@ -42,8 +35,8 @@ one row in the page. Both include detection and window-placement overhead.
 They illustrate what we observed; they do not establish a precise multiplier
 for time to a fully usable or synchronized conversation.*
 
-[Download the memory chart](/assets/benchmarks/2026-09-15/memory.png) ·
-[Download the startup chart](/assets/benchmarks/2026-09-15/startup.png)
+[Download the memory chart](../assets/benchmarks/2026-09-15/memory.png) ·
+[Download the startup chart](../assets/benchmarks/2026-09-15/startup.png)
 
 ## The four runs
 
@@ -58,8 +51,8 @@ units.
 | 3 | 143.1 | 1,057.3 | 150.3 ms | 548.6 ms |
 | 4 | 129.4 | 1,078.9 | 150.8 ms | 529.6 ms |
 
-[Download every sample as CSV](/assets/benchmarks/2026-09-15/measurements.csv)
-or [JSON](/assets/benchmarks/2026-09-15/measurements.json).
+[Download every sample as CSV](../assets/benchmarks/2026-09-15/measurements.csv)
+or [JSON](../assets/benchmarks/2026-09-15/measurements.json).
 All completed pairs are included. A fifth pair was interrupted before its
 first memory sample and is excluded.
 
@@ -118,4 +111,8 @@ Linux:
 yay -S whatsvoid-bin
 ```
 
-[Download WhatsVoid](/download/).
+[Download WhatsVoid](../guide/install.md).
+
+---
+
+← [How it links](how-it-links.md) · [Docs home](../README.md) · [Packaging](packaging.md) →

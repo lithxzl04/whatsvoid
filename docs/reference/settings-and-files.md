@@ -1,8 +1,4 @@
----
-title: Settings & Files
-description: Settings and paths for the archive, configuration, caches, and logs.
-nav_order: 0
----
+# Settings and files
 
 ## File locations
 
@@ -12,7 +8,7 @@ On Linux:
 
 | What | Where | Notes |
 | --- | --- | --- |
-| Settings | `~/.config/whatsvoid/settings.json` | JSON, safe to edit, or declared with the [Home Manager module](/download/); the app lock password and the locked-chats code are kept only as salted verifiers |
+| Settings | `~/.config/whatsvoid/settings.json` | JSON, safe to edit, or declared with the [Home Manager module](../guide/install.md); the app lock password and the locked-chats code are kept only as salted verifiers |
 | Account list | `~/.config/whatsvoid/accounts.json` | Which numbers are linked here and which one is showing |
 | Session keys | `~/.local/state/whatsvoid/accounts/<id>/session.db` | Deleting it unlinks that number |
 | Message archive | `~/.local/state/whatsvoid/accounts/<id>/archive.db` | Encrypted; the only copy of history WhatsApp will not send again |
@@ -113,7 +109,7 @@ name or description, in the interface language or in English.
 **Appearance**
 
 - **Theme**: dark, light, follow the system, Messages, or a local JSON
-  palette from the themes folder. See [Making a theme]({{ '/themes/' | relative_url }}).
+  palette from the themes folder. See [Making a theme](themes.md).
   **Messages** follows the system's light or dark appearance in soft greys,
   with bubbles shaped, spaced and coloured as macOS Messages draws them (yours
   in iMessage blue, shading deeper down the window), a system blue for buttons
@@ -352,3 +348,7 @@ Exports are unencrypted. Locked chats cannot be exported. Cancel stops the job;
 locking the app, clearing/deleting the chat or unlinking the account also cancels
 it. A cancelled or failed export removes its partial files and preserves an
 existing destination. Completed exports remain where you chose to save them.
+
+---
+
+← [Screen readers](../guide/accessibility.md) · [Docs home](../README.md) · [Making a theme](themes.md) →

@@ -1,10 +1,4 @@
----
-title: Download
-description: Install WhatsVoid on Linux by building it from source.
-nav_order: 1
-seo:
-  title: Install WhatsVoid on Linux
----
+# Install
 
 WhatsVoid runs on Linux. This fork publishes no prebuilt binaries yet, so you
 build it from source. A recent stable [Rust](https://rustup.rs) toolchain and
@@ -39,7 +33,7 @@ programs.whatsvoid = {
 ```
 
 `settings` takes the keys of `settings.json` (see
-[Settings & Files](/settings-and-files/)). They are merged into the file on
+[Settings & Files](../reference/settings-and-files.md)). They are merged into the file on
 every activation, so the window size, recent emoji, and lock verifiers the app
 keeps there are left alone. A declared key that is changed in the app is reset
 on the next activation. Per-account preferences such as read receipts and
@@ -86,7 +80,7 @@ cargo build --release --locked
 packaging/install-user.sh
 ```
 
-See [Getting started](/getting-started/) for the full walkthrough.
+See [Getting started](getting-started.md) for the full walkthrough.
 
 ## System libraries
 
@@ -100,3 +94,7 @@ or Ubuntu: `libasound2t64`, `libpipewire-0.3-0t64`, `libgl1`, `libxkbcommon0`,
 to ALSA. Emoji come from the desktop's colour emoji font when one is installed
 (`noto-fonts-emoji`, `fonts-noto-color-emoji` on Debian), else from the copy
 WhatsVoid bundles. The file picker uses `xdg-desktop-portal`.
+
+---
+
+← [What is WhatsVoid?](what-is-whatsvoid.md) · [Docs home](../README.md) · [Getting started](getting-started.md) →
