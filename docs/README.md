@@ -41,14 +41,13 @@ New here? Read the three pages under **Start here** in order.
 | [Making a theme](reference/themes.md) | Writing your own colour theme |
 | [How it links](reference/how-it-links.md) | How WhatsVoid connects to WhatsApp and what stays on this computer |
 | [Benchmarks](reference/benchmarks.md) | Upstream ZapFast's memory and startup measurements |
-| [Packaging](reference/packaging.md) | How release packages are defined |
 
 ## For contributors
 
 - [Contributing](../CONTRIBUTING.md): issues, pull requests, and building for development
 - [AGENTS.md](../AGENTS.md): how the code is laid out and the rules it follows
 - [DEMO.md](../DEMO.md): running the interface without a WhatsApp account
-- [PACKAGING.md](../PACKAGING.md): packaging and the release process
+- [PACKAGING.md](../PACKAGING.md): the Nix, Flatpak and Cargo packaging
 - [Interactive message actions](interactive-message-actions.md): what WhatsVoid sends when you tap a business button or list
 
 ## Help and bugs

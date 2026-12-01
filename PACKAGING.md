@@ -1,119 +1,81 @@
 # Packaging
 
-> **Status:** this fork has no automated release pipeline. The release,
-> packaging and signing GitHub workflows and the `native-packages.yaml`
-> configuration they drove were removed (commit `1a3b789`), and no releases
-> are published under `lithxzl04/whatsvoid`. The document below describes the
-> upstream release automation and is kept as a reference for re-establishing
-> it; the `native-packages` commands still work locally once the gem is
-> installed, but the CI, signing and publishing steps do not exist here yet.
-> To install WhatsVoid today, build from source (see
-> [Install](docs/guide/install.md)).
+WhatsVoid is built from source in three ways: the Nix flake, the Flatpak
+manifest, and Cargo. This fork publishes no prebuilt releases and no DEB, RPM,
+AppImage or AUR packages. People installing it should read
+[Install](docs/guide/install.md); this page is for maintaining the packaging.
 
-`native-packages.yaml` (removed here, see the note above) was the packaging configuration:
-it pins the shared CLI and nFPM versions and declares Linux amd64/arm64 inputs,
-DEB/RPM/AppImage contents and dependencies. Application assets stay in
-`packaging/`. WhatsVoid is not packaged for the AUR.
+## What is in `packaging/`
 
-Version 0.13.0 introduces the WhatsVoid name and `whatsvoid` binary. The GitHub repository is
-`lithxzl04/whatsvoid`, so source archives extract into `whatsvoid-VERSION`. Use the
-configuration from the matching tag to rebuild an older WhatsVoid release.
-Existing release files keep their original names.
+| Path | What it is |
+|---|---|
+| `applications/whatsvoid.desktop`, `icons/` | The desktop entry and icons, installed by the flake, the Flatpak and `install-user.sh` |
+| `install-user.sh`, `test-install-user.sh` | Installs a Cargo release build under `~/.local` with its desktop entry and icon, and the test for it |
+| `flatpak/` | The Flatpak manifests and metainfo, `flathub.sh`, and `test-packaging.py` |
+| `release-notes/` | Release notes from upstream ZapFast's releases, kept for their history |
+| `UPDATE_SIGNING.md` | How the in-app updater verifies releases, for when this fork publishes its own |
 
-```sh
-gem install native-packages --version 0.8.1
-native-packages validate
-native-packages doctor --target linux-amd64 --target linux-arm64
-native-packages build --release v1.2.3 --target linux-amd64 --target linux-arm64
-```
+## Nix
 
-Replace `v1.2.3` with an existing stable application release. Local use also
-requires nFPM 2.47.0, `bsdtar`, `readelf` and, for the AppImage,
-`mksquashfs` (squashfs-tools). CI installs its tooling. To package local release archives, put
-every configured input and recipe asset under `dist/`, then run
-`native-packages build --version 1.2.3 --target linux-amd64 --target linux-arm64`. Outputs go to
-`dist/packages/1.2.3`; use `--output` for a fresh destination when rebuilding.
-
-Stable tags run the existing native build jobs first. After binaries and
-`checksums.txt` are published, the shared workflow verifies their hashes,
-builds the configured packages, and attaches them to the GitHub release.
-Package checksums are separate
-from the original binary checksums. PR validation never publishes.
-
-Review or publish an existing build with the same installed CLI:
+`flake.nix` builds the `whatsvoid` package for Linux and provides a development
+shell and a Home Manager module (`nix/home-manager.nix`):
 
 ```sh
-native-packages publish --from dist/packages/1.2.3 --to github
-native-packages repositories
-native-packages status --offline
+nix build        # result/bin/whatsvoid
+nix develop      # the toolchain and libraries for cargo
 ```
 
-The Flatpak build steps remain responsible for their native artifacts.
-Additional nFPM formats require suitable platform inputs and dependencies;
-adding a format does not port the application.
-See the [shared CLI documentation](https://github.com/crmne/native-packages/tree/v0.8.1)
-for commands and supported formats.
-
-To upgrade the tool, change `tool.version` in `native-packages.yaml`, the matching immutable workflow reference, and any release-job gem installation
-pin together. Applications need no packaging Gemfile, lockfile or Ruby wrapper.
-
-Linux releases build in a Debian 12 container, so the binaries need glibc 2.36
-or newer and the packages install on Debian 12, Ubuntu 22.10 and Fedora 37
-onwards. Ubuntu 22.04 is not supported: its libpipewire is older than the
-0.3.53 fastframe-audio's PipeWire output builds against. native-packages derives the `libc6`/`glibc` floor from the binary; do
-not declare one. DEB/RPM recipes declare runtime-loaded Wayland, X11 and EGL
-libraries as well as ALSA (`libasound2t64 | libasound2`, the package's name
-before and after the 64-bit time transition) and libpipewire
-(`libpipewire-0.3-0t64 | libpipewire-0.3-0`, `pipewire-libs`). Sound goes to
-PipeWire or PulseAudio directly, so ALSA's PulseAudio plugin is not needed.
-Packaging CI builds both architectures from the published v0.13.1 fixture on
-PRs; release runs use their own tag. Clean Ubuntu, Debian and Fedora containers
-install and remove each package, check GUI libraries loaded with `dlopen`, and
-verify desktop and theme assets. Run the same check locally with
-`bash packaging/test-install.sh ubuntu:24.04 /path/to/native-packages-output`.
+The package wraps the binary with the Wayland, X11 and GL libraries it loads at
+run time and installs the desktop entry, the icon and the Omarchy theme hook.
+Its test suite is skipped (`doCheck = false`); run the checks in `nix develop`
+instead.
 
 ## Flatpak
 
-`packaging/flatpak/io.github.lithxzl04.WhatsVoid.yml` builds from source, with offline Cargo
-sources generated from the selected revision's lockfile. The adjacent bundle
-manifest reuses the Linux release binary, as in Spotifast. Both grant Wayland/X11,
-GPU, audio, network, keyring and tray access; attachments chosen by the user use
-portals. No home-directory permission is granted. `--persist=.local/state` keeps
-the archive and session on Flatpak versions without `XDG_STATE_HOME`.
+`packaging/flatpak/io.github.lithxzl04.WhatsVoid.yml` builds from source, with
+offline Cargo sources generated from the lockfile into `cargo-sources.json`
+beside it; [Install](docs/guide/install.md#flatpak) has the commands. The
+bundle manifest beside it packages an already-built binary that a release job
+unpacks into `packaging/flatpak/built/`; it waits for this fork to have
+releases. Both grant Wayland/X11, GPU, audio, network, keyring and tray
+access; attachments chosen by the user use portals. No home-directory
+permission is granted. `--persist=.local/state` keeps the archive and session
+on Flatpak versions without `XDG_STATE_HOME`.
 
-Generate a pinned Flathub checkout (Python needs `aiohttp`, `tomlkit` and `PyYAML`):
+`test-packaging.py` checks that the two manifests grant the same sandbox and
+that the metainfo matches the app ID (Python needs `PyYAML`):
+
+```sh
+python3 packaging/flatpak/test-packaging.py
+```
+
+The keyring entry that holds each archive's key stays under the app's first
+ID, `rocks.whatsvoid.WhatsVoid`, so renaming the Flatpak did not cost anyone
+their archive. Do not change it in `src/archive/encryption.rs`.
+
+To prepare a pinned Flathub checkout for a tag (Python needs `aiohttp`,
+`tomlkit` and `PyYAML`):
 
 ```sh
 packaging/flatpak/flathub.sh vX.Y.Z /path/to/flathub-checkout
-flatpak-builder --user --install --force-clean build-dir /path/to/flathub-checkout/io.github.lithxzl04.WhatsVoid.yml
+flatpak run org.flatpak.Builder --user --install --install-deps-from=flathub \
+  --force-clean build-dir /path/to/flathub-checkout/io.github.lithxzl04.WhatsVoid.yml
 ```
 
-Flathub submission/review is a separate publication step; the manifest alone does
-not make WhatsVoid available in Flathub. A maintainer must submit it manually:
+Flathub needs a public repository, and submission is a separate step the
+manifest does not take. A maintainer must submit it by hand:
 [Flathub's requirements](https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai-policy)
-prohibit AI agents from submitting or writing submission interactions and require
-disclosure of generated material. Review the manifests and these changes before
-submitting. The manifests use the current Freedesktop 26.08 runtime; the CI builder
-container is 25.08 and installs the runtime and SDK named by the manifest. The GitHub release job includes the bundle
-in `checksums.txt`. No existing release files are replaced by this change.
+prohibit AI agents from submitting or writing submission interactions and
+require disclosure of generated material. The manifests use the Freedesktop
+26.08 runtime.
 
-## Fedora COPR and openSUSE OBS
+## Cargo
 
-`packaging/rpm/whatsvoid.spec` builds WhatsVoid from its release source for the
-[paolino/whatsvoid](https://copr.fedorainfracloud.org/coprs/paolino/whatsvoid/) COPR
-and the `home:paolino` OBS project. Fill in `@VERSION@` and `@DATE@` (in RPM
-changelog form, such as `Tue Nov 03 2026`), then build a source RPM and submit
-it. Cargo fetches the locked dependencies during the build, so the COPR project
-has network access turned on for builds. Fedora 44 and newer ship a new enough
-Rust. Submissions are a manual maintainer step that needs a COPR API token:
-`~/.config/copr`, also in 1Password as "Fedora COPR API". It lasts 180 days
-from the COPR API page; the current one expires on 2026-12-03. `copr-cli` is
-not packaged for Arch, so run it from a Fedora container with the config
-mounted read-only.
+`cargo install --path .` installs the binary alone. For a launcher entry,
+build a release and run the installer script, which writes the binary, icon
+and desktop file under `~/.local` (or `$PREFIX`):
 
 ```sh
-sed -e "s/@VERSION@/X.Y.Z/g" -e "s/@DATE@/$(LC_ALL=C date '+%a %b %d %Y')/" \
-  packaging/rpm/whatsvoid.spec > whatsvoid.spec
-spectool -g -R whatsvoid.spec && rpmbuild -bs whatsvoid.spec
-copr-cli build paolino/whatsvoid ~/rpmbuild/SRPMS/whatsvoid-X.Y.Z-1.*.src.rpm
+cargo build --release --locked
+packaging/install-user.sh
 ```

@@ -358,8 +358,7 @@ protocol. These notes are for coding agents and new contributors.
   installation to a helper after an explicit restart action. `main` calls
   `fastframe_update::intercept` before anything else, so `--apply-update`,
   `--update-receipt` and `--update-error` keep working with older releases'
-  helpers (`tests/update_flags.rs`). Portable releases carry
-  `packaging/whatsvoid-portable.txt`; the Windows installer has its own marker.
+  helpers (`tests/update_flags.rs`).
 - Custom themes come from fastframe-theme (`theme::Catalog`, WhatsVoid's
   `fastframe_theme::Palette` impl in `src/theme.rs`): it scans local JSON
   palettes off the UI thread, and the app caches the last usable choice in
@@ -367,8 +366,7 @@ protocol. These notes are for coding agents and new contributors.
   Omarchy palette without a repaint timer; following Omarchy does not require
   packaged assets. Changing `contrib/omarchy/whatsvoid.json.tpl` means saving the
   old text in `contrib/omarchy/previous/` and listing it in
-  `omarchy_previous_templates`, so untouched installed copies are upgraded. Native packages ship optional hooks and templates, preserving
-  existing per-user files. `reload-themes` uses the single-instance channel
+  `omarchy_previous_templates`, so untouched installed copies are upgraded. `reload-themes` uses the single-instance channel
   without opening a window.
 - `src/theme.rs` owns colours, fonts, and icons; `src/ui/widgets.rs` the
   shared controls. New icons go in `assets/icons/` as 24px Lucide-style SVGs
@@ -802,7 +800,7 @@ A release is not finished when the tag is pushed. Do these in order:
   data and a headless layout test of every screen (`src/demo.rs`); extend
   the sample when a new kind of content or state is added, and use
   `--demo-shot` to look at the result.
-- Update the docs site (`docs/`) when user-visible behaviour, settings,
+- Update the docs (`docs/`) when user-visible behaviour, settings,
   files, or network access changes. The README stays a short pointer to it.
 - Run the full checks before finishing:
 

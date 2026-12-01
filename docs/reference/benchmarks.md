@@ -109,4 +109,4 @@ WhatsVoid is a native WhatsApp client written in Rust for Linux.
 
 ---
 
-← [How it links](how-it-links.md) · [Docs home](../README.md) · [Packaging](packaging.md) →
+← [How it links](how-it-links.md) · [Docs home](../README.md)
