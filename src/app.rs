@@ -931,9 +931,6 @@ pub struct App {
     tray_allowed: bool,
     /// The tray item could not be made while the setting wants one.
     tray_failed: bool,
-    /// Dock clicks on macOS, which bring a closed window back with or without
-    /// a menu-bar item. `None` elsewhere, and in tests and demos.
-    dock: Option<fastframe_tray::Dock>,
     /// The unread level the tray icon shows (`util::tray_badge_level`).
     tray_badge: u32,
     /// A new window asks for the focus with its first frame.
@@ -1379,14 +1376,6 @@ fn wants_tray_item(allowed: bool, keep_running: bool, exists: bool) -> bool {
     allowed && keep_running && !exists
 }
 
-/// Whether closing the window keeps WhatsVoid running. On macOS the Dock
-/// brings the window back, so closing it keeps WhatsVoid running as other Mac
-/// apps do, and the setting decides only the menu-bar item. Elsewhere only a
-/// tray item a panel shows can bring it back.
-fn closing_keeps_running(dock: bool, tray_shown: bool, keep_running: bool) -> bool {
-    dock || (tray_shown && keep_running)
-}
-
 /// How often the panel's light or dark style is read again.
 const TRAY_COLOUR_EVERY: Duration = Duration::from_secs(3);
 
@@ -1485,10 +1474,6 @@ impl App {
         }
         app.tray_allowed = options.tray;
         app.spawn_tray_if_wanted();
-        if cfg!(target_os = "macos") && options.tray {
-            let dock_waker = waker.clone();
-            app.dock = Some(fastframe_tray::Dock::spawn(move || dock_waker.wake()));
-        }
         // The clock preference may wait on the desktop portal on Linux; keep
         // it off the first frame.
         std::thread::Builder::new()
@@ -1817,7 +1802,6 @@ impl App {
             tray: None,
             tray_allowed: false,
             tray_failed: false,
-            dock: None,
             tray_badge: 0,
             wants_focus: false,
             account_wheeled: None,
@@ -2271,13 +2255,10 @@ impl App {
         }
     }
 
-    /// Whether closing the window keeps WhatsVoid running, hidden.
+    /// Whether closing the window keeps WhatsVoid running, hidden: only a
+    /// tray item a panel shows can bring it back.
     pub fn keeps_running_on_close(&self) -> bool {
-        closing_keeps_running(
-            self.dock.is_some(),
-            self.tray_shown(),
-            self.settings.keep_running_in_background,
-        )
+        self.tray_shown() && self.settings.keep_running_in_background
     }
 
     /// Asks the compositor to bring the existing window forward, which niri
@@ -2331,15 +2312,6 @@ impl App {
     fn handle_tray(&mut self) {
         self.sync_tray();
         let hidden = self.window_hidden;
-        // A Dock click on macOS only ever shows the window.
-        if let Some(dock) = &self.dock {
-            let events = dock.events();
-            self.actions.extend(
-                events
-                    .into_iter()
-                    .filter_map(|event| tray_action(event, hidden)),
-            );
-        }
         let Some(events) = self.tray.as_ref().map(fastframe_tray::Tray::events) else {
             return;
         };
@@ -2743,11 +2715,6 @@ impl App {
         // focus in the last one does not hold it back from the composer.
         self.messages_focused = false;
         self.refocus_composer(ctx);
-        // The Dock first: on the first window the tray's item takes the
-        // Dock's clicks over, and both are read.
-        if let Some(dock) = &mut self.dock {
-            dock.attach();
-        }
         if let Some(tray) = &mut self.tray {
             tray.attach();
         }
@@ -18698,35 +18665,6 @@ mod tests {
         app.settings.keep_running_in_background = false;
         assert!(!app.keeps_running_on_close(), "the setting still decides");
         assert!(!Resident::start_hidden(&mut app));
-    }
-
-    /// On macOS the Dock brings a closed window back, so closing it keeps
-    /// WhatsVoid running with or without a menu-bar item, and the setting
-    /// decides only the item. A hidden start still needs the item: the
-    /// Dock's reopen handler needs a window made first.
-    #[test]
-    fn the_dock_keeps_a_closed_app_running_without_a_menu_bar_item() {
-        use fastframe_shell::{Closed, Resident};
-        let ctx = egui::Context::default();
-        let mut app = app();
-        app.dock = Some(fastframe_tray::Dock::spawn(|| {}));
-        app.settings.keep_running_in_background = false;
-        app.test_tray_shown = Some(false);
-        let mut input = egui::RawInput::default();
-        let info = input.viewports.entry(egui::ViewportId::ROOT).or_default();
-        info.events.push(egui::ViewportEvent::Close);
-        let mut output = ctx.run_ui(input, |ui| app.window_logic(ui.ctx()));
-        output.textures_delta.clear();
-        assert_eq!(app.closed(), Closed::Hide);
-
-        app.hide_intent = false;
-        assert!(
-            !Resident::start_hidden(&mut app),
-            "no item, no hidden start"
-        );
-        app.settings.keep_running_in_background = true;
-        assert!(app.keeps_running_on_close());
-        assert!(Resident::start_hidden(&mut app));
     }
 
     /// At login on GNOME the tray watcher comes up after WhatsVoid (#429): a
