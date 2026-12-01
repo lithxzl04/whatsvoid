@@ -104,14 +104,8 @@ of private chats.
 
 ## Try it
 
-WhatsVoid is a native WhatsApp client written in Rust for Linux. On Arch
-Linux:
-
-```sh
-yay -S whatsvoid-bin
-```
-
-[Download WhatsVoid](../guide/install.md).
+WhatsVoid is a native WhatsApp client written in Rust for Linux.
+[Install it](../guide/install.md) with Nix, Flatpak, or Cargo.
 
 ---
 

@@ -1,8 +1,13 @@
 # Install
 
-WhatsVoid runs on Linux. This fork publishes no prebuilt binaries yet, so you
-build it from source. A recent stable [Rust](https://rustup.rs) toolchain and
-the system libraries listed at the end are all you need.
+WhatsVoid runs on Linux. There are no prebuilt packages: you build it
+yourself, in one of three ways.
+
+| Way | Good for |
+|---|---|
+| [Nix and NixOS](#nix-and-nixos) | Nix users: one command, and updates come with the flake |
+| [Flatpak](#flatpak) | Any distribution, sandboxed, with its own data folder |
+| [From source with Cargo](#from-source-with-cargo) | Any distribution, with a Rust toolchain and the [system libraries](#system-libraries) |
 
 ## Nix and NixOS
 
@@ -51,16 +56,45 @@ decrypts. The module reads those files when it activates:
 programs.whatsvoid.secretFiles.proxy = config.sops.secrets.whatsvoid-proxy.path;
 ```
 
-## Arch Linux
+## Flatpak
 
-Build the latest commit from the
-[AUR](https://aur.archlinux.org/packages/whatsvoid-git):
+The manifest in `packaging/flatpak/` builds WhatsVoid from your checkout inside
+the Freedesktop SDK, so the build needs nothing from your distribution but
+Flatpak itself. Install the builder once, from Flathub:
 
 ```sh
-yay -S whatsvoid-git
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.flatpak.Builder
 ```
 
-## Any distribution
+The build is offline, so first list every crate `Cargo.lock` names. From the
+repository root, with Python's `aiohttp` and `tomlkit` installed:
+
+```sh
+curl -L -o /tmp/flatpak-cargo-generator.py \
+  https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/de2225a6dee4818c1339b3cdbf29f90c471fcb7e/cargo/flatpak-cargo-generator.py
+python3 /tmp/flatpak-cargo-generator.py Cargo.lock -o packaging/flatpak/cargo-sources.json
+```
+
+Then build, install and run it:
+
+```sh
+flatpak run org.flatpak.Builder --user --install --install-deps-from=flathub \
+  --force-clean build-dir packaging/flatpak/io.github.lithxzl04.WhatsVoid.yml
+flatpak run io.github.lithxzl04.WhatsVoid
+```
+
+The first build downloads the SDK and its Rust and LLVM extensions and compiles
+everything, which takes a while. Run the generator again whenever `Cargo.lock`
+changes.
+
+The Flatpak keeps its session, archive and settings under
+`~/.var/app/io.github.lithxzl04.WhatsVoid/`, apart from a Nix or Cargo install,
+so it links to your phone as a device of its own. It may read only the files you
+pick in the file chooser, and it reaches the keyring, notifications, the tray,
+sound, the network, and your camera.
+
+## From source with Cargo
 
 Clone the repository and install the binary with Cargo:
 

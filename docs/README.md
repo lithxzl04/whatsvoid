@@ -16,7 +16,7 @@ New here? Read the three pages under **Start here** in order.
 | Page | What it covers |
 |---|---|
 | [What is WhatsVoid?](guide/what-is-whatsvoid.md) | What it does, what it does not do yet, and the risk to your account |
-| [Install](guide/install.md) | Nix and NixOS, the AUR, or building with Cargo, and the libraries it needs |
+| [Install](guide/install.md) | Nix and NixOS, Flatpak, or building with Cargo, and the libraries it needs |
 | [Getting started](guide/getting-started.md) | Linking your phone, loading message history, and a first message |
 
 ## Using WhatsVoid

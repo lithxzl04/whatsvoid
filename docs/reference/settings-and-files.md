@@ -285,19 +285,19 @@ opens the other.
 
 ## Updates
 
-With **Check for updates** on, WhatsVoid asks GitHub once a day for a newer
-release. **Update** in the banner downloads and verifies it, and **Restart to
-update** installs it when convenient. Downloads are checked against the
-release's SHA-256 checksums, whose manifest must carry a valid Ed25519
-publisher signature; a missing or invalid signature stops the update. The
-updater keeps a backup and restores it if the new version cannot start.
-Release builds also carry GitHub provenance attestations
-(`gh attestation verify FILE -R lithxzl04/whatsvoid`).
+WhatsVoid has no published releases, so you update it the way you installed
+it:
 
-The in-app updater handles portable downloads (keep `whatsvoid-portable.txt`
-beside the executable). AUR, DEB, RPM, Flatpak, Nix, and Cargo installations
-update through their package manager; an AppImage is replaced by downloading
-the new one.
+| Installed with | Update with |
+|---|---|
+| Nix profile | `nix profile upgrade whatsvoid` |
+| NixOS or Home Manager | update the flake input (`nix flake update whatsvoid`) and rebuild |
+| Flatpak | `git pull`, regenerate `cargo-sources.json` if `Cargo.lock` changed, and run the build command again |
+| Cargo | `git pull`, then `cargo install --path .` (or `cargo build --release --locked` and `packaging/install-user.sh`) |
+
+**Check for updates** is off by default and should stay off. The in-app
+updater only trusts releases signed with upstream ZapFast's key, and this fork
+publishes none, so it has nothing to find.
 
 ## The log
 

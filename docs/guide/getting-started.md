@@ -2,7 +2,7 @@
 
 ## Install
 
-[Install](install.md) covers Nix, the AUR, and building with Cargo.
+[Install](install.md) covers Nix, Flatpak, and building with Cargo.
 
 Or build from source with a recent stable [Rust](https://rustup.rs):
 
