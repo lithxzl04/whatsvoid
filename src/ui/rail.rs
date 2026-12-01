@@ -365,7 +365,7 @@ fn destination_button(
                 format!(
                     "{} ({})",
                     gettext(app.locale, "Communities"),
-                    super::keys::label("Ctrl+Shift+3")
+                    super::keys::label("Ctrl+Shift+4")
                 ),
             )
         }
