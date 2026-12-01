@@ -87,12 +87,16 @@ protocol. These notes are for coding agents and new contributors.
   Views draw the active account through `App`'s `Deref` to `Account`.
   A navigation rail (`src/ui/rail.rs`) runs down the left of the chat list
   on every platform, 52 points wide and a shade darker than the list:
-  Chats, Status and Calls at the top, the one on screen lit (Calls, Status
-  and Starred are left through Chats or Escape, never toggled); Starred, Archived and
-  Locked (while there are such chats; they open in the list column),
-  Settings and our own avatar at the bottom. While the list is hidden the
-  chats' avatars fill it between the two (`chats::compact_list`); beside the
-  list they would only repeat it. On macOS the traffic lights reach
+  Chats, Status, Calls, Communities and Channels at the top, the one on
+  screen lit (Calls, Status and Starred are left through Chats or Escape,
+  never toggled); Starred, Archived and Locked (while there are such chats;
+  they open in the list column), Settings and our own avatar at the bottom.
+  Channels and the main chat list share the Chats page, told apart by the
+  active `ChatFilter` (Channels filters to `@newsletter` chats), so only one
+  of their rail icons is ever lit; Channels is offered only once a channel is
+  followed, and the Channels filter chip above the list stays too. While the
+  list is hidden the chats' avatars fill it between the two
+  (`chats::compact_list`); beside the list they would only repeat it. On macOS the traffic lights reach
   past it over the header beside it, which leaves `rail::lights_overhang`
   free; a narrow window hides the rail with the list. The Calls tab keeps
   the open chat beside its history (`App::chat_view`), and a picked call row

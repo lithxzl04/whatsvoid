@@ -66,6 +66,7 @@ pub enum Destination {
     Status,
     Calls,
     Communities,
+    Channels,
     Starred,
     Archived,
     Locked,
@@ -75,9 +76,14 @@ pub enum Destination {
 impl Destination {
     /// Whether the window shows this destination now: its icon is lit.
     pub fn lit(self, app: &App) -> bool {
+        use crate::model::ChatFilter;
         let chats = app.page == Page::Chats && !app.show_starred;
+        // The main chat list and the followed channels share the Chats page,
+        // told apart by the active filter, so only one of them is ever lit.
+        let in_list = chats && !app.show_archived && !app.locked_folder_open();
         match self {
-            Self::Chats => chats && !app.show_archived && !app.locked_folder_open(),
+            Self::Chats => in_list && app.chat_filter != ChatFilter::Channels,
+            Self::Channels => in_list && app.chat_filter == ChatFilter::Channels,
             Self::Status => app.page == Page::Status,
             Self::Calls => app.page == Page::Calls,
             Self::Communities => app.page == Page::Communities,
@@ -94,6 +100,8 @@ impl Destination {
         match self {
             Self::Archived => app.archived_count() > 0 || app.show_archived,
             Self::Locked => app.locked_count() > 0 || app.locked_folder_open(),
+            // Only once a channel is followed, or while its view is open.
+            Self::Channels => app.chats.iter().any(|chat| chat.is_channel()) || self.lit(app),
             _ => true,
         }
     }
@@ -118,6 +126,22 @@ impl Destination {
                 }
                 if app.locked_folder {
                     actions.push(Action::CloseLockedFolder);
+                }
+                // Leaving the channels view returns to the whole list.
+                if app.chat_filter == crate::model::ChatFilter::Channels {
+                    actions.push(Action::SetChatFilter(crate::model::ChatFilter::All));
+                }
+            }
+            Self::Channels => {
+                to_chats(&mut actions);
+                if app.show_archived {
+                    actions.push(Action::ShowArchived(false));
+                }
+                if app.locked_folder {
+                    actions.push(Action::CloseLockedFolder);
+                }
+                if app.chat_filter != crate::model::ChatFilter::Channels {
+                    actions.push(Action::SetChatFilter(crate::model::ChatFilter::Channels));
                 }
             }
             Self::Status => {
@@ -166,11 +190,12 @@ impl Destination {
 }
 
 /// The destinations at the rail's top, in order.
-const TOP: [Destination; 4] = [
+const TOP: [Destination; 5] = [
     Destination::Chats,
     Destination::Status,
     Destination::Calls,
     Destination::Communities,
+    Destination::Channels,
 ];
 
 /// The rail as a fixed panel on the left, with the chats' avatars between
@@ -214,8 +239,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         .into_iter()
         .filter(|destination| destination.offered(app))
         .collect();
+        let top: Vec<Destination> = TOP
+            .into_iter()
+            .filter(|destination| destination.offered(app))
+            .collect();
         let foot = bottom.len() as f32 * (PLATE + GAP) + GAP + AVATAR + GAP;
-        let minimum = TOP.len() as f32 * CELL
+        let minimum = top.len() as f32 * CELL
             + foot
             + if hidden {
                 CELL + GAP + MIN_AVATARS
@@ -232,7 +261,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                 // the content keeps its minimum height and scrolls instead
                 // of leaving the bottom buttons beyond the window.
                 ui.set_height(height);
-                for destination in TOP {
+                for destination in top {
                     destination_button(app, ui, &palette, destination, CELL);
                 }
                 if hidden {
@@ -366,6 +395,18 @@ fn destination_button(
                     "{} ({})",
                     gettext(app.locale, "Communities"),
                     super::keys::label("Ctrl+Shift+4")
+                ),
+            )
+        }
+        Destination::Channels => {
+            badge = app.unread_chats(crate::model::ChatFilter::Channels) as u32;
+            (
+                Icon::Megaphone,
+                Stop::ChannelsTab,
+                format!(
+                    "{} ({})",
+                    gettext(app.locale, "Channels"),
+                    super::keys::label("Ctrl+Shift+5")
                 ),
             )
         }
@@ -553,6 +594,38 @@ mod tests {
         assert!(matches!(
             Destination::Chats.actions(&app).as_slice(),
             [Action::ShowArchived(false)]
+        ));
+    }
+
+    /// Channels and the main list share the Chats page through the filter:
+    /// the tab is offered once a channel is followed, lights only under the
+    /// Channels filter, and leaving it returns the list to every chat.
+    #[test]
+    fn channels_open_the_chats_page_under_their_filter() {
+        use crate::model::ChatFilter;
+        let (_root, mut app) = app();
+        assert!(!Destination::Channels.offered(&app), "none followed yet");
+        app.chats.push(crate::model::Chat::new(
+            "1@newsletter".into(),
+            "News".into(),
+        ));
+        assert!(Destination::Channels.offered(&app));
+        // From the main list, the tab opens the channels filter.
+        assert!(matches!(
+            Destination::Channels.actions(&app).as_slice(),
+            [Action::SetChatFilter(ChatFilter::Channels)]
+        ));
+        app.chat_filter = ChatFilter::Channels;
+        assert!(Destination::Channels.lit(&app));
+        assert!(!Destination::Chats.lit(&app), "Chats yields to Channels");
+        assert!(
+            Destination::Channels.actions(&app).is_empty(),
+            "not a toggle"
+        );
+        // Chats takes the list back to every chat.
+        assert!(matches!(
+            Destination::Chats.actions(&app).as_slice(),
+            [Action::SetChatFilter(ChatFilter::All)]
         ));
     }
 }

@@ -933,6 +933,7 @@ fastframe_icons::icons! {
         LogOut => lucide "log-out",
         MapPin => "map-pin",
         Maximize => lucide "maximize-2",
+        Megaphone => "megaphone",
         MessageCircle => "message-circle",
         Mic => lucide "mic",
         MicOff => "mic-off",

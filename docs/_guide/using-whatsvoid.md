@@ -1008,11 +1008,13 @@ the other chips, it does not narrow search or the archive. Click the active
 label chip again, or **All**, to see every chat.
 
 A thin rail runs down the left of the chat list: **Chats**, **Status**,
-**Calls** and **Communities** (`Ctrl+Shift+1`, `Ctrl+Shift+3`,
-`Ctrl+Shift+2` and `Ctrl+Shift+4`, Command on macOS) at the top;
+**Calls**, **Communities** and **Channels** (`Ctrl+Shift+1`, `Ctrl+Shift+3`,
+`Ctrl+Shift+2`, `Ctrl+Shift+4` and `Ctrl+Shift+5`, Command on macOS) at the top;
 **Starred**, **Archived** and **Locked** (while you have archived or locked
 chats), **Settings**, and your own picture (the account switcher) at the
-bottom. The one on screen is lit. The chat list's header keeps its title, **New
+bottom. **Channels** appears once you follow a channel, and shows the
+channels (newsletters) you follow; it is the same list as the **Channels**
+filter chip above the chat list. The one on screen is lit. The chat list's header keeps its title, **New
 chat**, and the button beside it (`Ctrl+B`), which hides the list: the chats'
 avatars then fill the rail between its top and bottom buttons. Unread chats
 show their badge, hovering names a chat, clicking opens it, and `Ctrl+B` or

@@ -42,6 +42,8 @@ pub enum Stop {
     Status,
     Calls,
     Communities,
+    /// The rail's Channels tab (the chip has its own [`Stop::Channels`]).
+    ChannelsTab,
     Starred,
     Archived,
     Locked,
