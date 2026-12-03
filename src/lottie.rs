@@ -9,7 +9,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use egui::ColorImage;
-use rasterlottie::{Animation, RenderConfig, Renderer, Rgba8};
+use rasterlottie::{Animation, RenderConfig, Renderer, Rgba8, SupportProfile};
 
 const MAX_ARCHIVE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_JSON_BYTES: u64 = 2 * 1024 * 1024;
@@ -58,8 +58,9 @@ pub(crate) fn decode(path: &Path, requested: usize) -> Option<Vec<(ColorImage, D
     if requested == 0 {
         return None;
     }
-    let json = animation_json(path)?;
-    let animation = Animation::from_json_str(&json).ok()?;
+    let mut json: serde_json::Value = serde_json::from_str(&animation_json(path)?).ok()?;
+    split_positions(&mut json);
+    let animation: Animation = serde_json::from_value(json).ok()?;
     if animation.width == 0
         || animation.height == 0
         || animation.width > MAX_CANVAS_SIDE
@@ -78,7 +79,7 @@ pub(crate) fn decode(path: &Path, requested: usize) -> Option<Vec<(ColorImage, D
 
     // The prepared renderer caches tessellation and reusable layer geometry.
     // Repreparing each frame would be expensive for complicated stickers.
-    let prepared = Renderer::default().prepare(&animation).ok()?;
+    let prepared = Renderer::new(profile()).prepare(&animation).ok()?;
     let scale = (MAX_OUTPUT_SIDE / animation.width.max(animation.height) as f32).min(1.0);
     let config = RenderConfig::new(Rgba8::TRANSPARENT, scale);
     let fps = animation.frame_rate.min(MAX_FPS);
@@ -101,6 +102,37 @@ pub(crate) fn decode(path: &Path, requested: usize) -> Option<Vec<(ColorImage, D
         ));
     }
     Some(frames)
+}
+
+/// WhatsApp's own stickers drive layers with expressions and keep their
+/// sliders as expression-control effects. Allowed, an expression's keyframed
+/// value is drawn (as rlottie does) and an effect rasterlottie cannot draw
+/// still refuses the sticker.
+fn profile() -> SupportProfile {
+    let mut profile = SupportProfile::target_corpus();
+    profile.allow_expressions = true;
+    profile.allow_effects = true;
+    profile
+}
+
+/// Bodymovin writes a split position's flag as `"s": true`, which
+/// rasterlottie 0.2.4 reads only as a number: the position then parses as a
+/// combined one whose `x` axis looks like an expression, and the sticker is
+/// refused (every animated sticker of WhatsApp's own packs).
+fn split_positions(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if map.get("s") == Some(&serde_json::Value::Bool(true))
+                && map.contains_key("x")
+                && map.contains_key("y")
+            {
+                map.insert("s".to_owned(), 1.into());
+            }
+            map.values_mut().for_each(split_positions);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(split_positions),
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -134,6 +166,25 @@ mod tests {
                 .iter()
                 .all(|(_, delay)| *delay >= Duration::from_millis(20))
         );
+    }
+
+    #[test]
+    fn draws_whatsapps_split_positions_and_expressions() {
+        // As WhatsApp's own stickers write them: a split position flagged
+        // `true` and a property carrying an expression.
+        let json = r#"{"v":"5.12.1","fr":30,"ip":0,"op":30,"w":64,"h":64,"layers":[
+            {"ty":4,"ind":1,"ip":0,"op":30,"st":0,"ks":{
+                "p":{"s":true,"x":{"a":1,"k":[
+                    {"t":0,"s":[0],"i":{"x":[0.5],"y":[1]},"o":{"x":[0.5],"y":[0]}},
+                    {"t":30,"s":[32]}]},"y":{"a":0,"k":32}},
+                "r":{"a":0,"k":0,"x":"var $bm_rt; $bm_rt = value;"}},
+            "shapes":[]}]}"#;
+        let stock = Renderer::default().prepare(&Animation::from_json_str(json).expect("parses"));
+        assert!(stock.is_err(), "the stock profile refuses it");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("sticker.was");
+        archive(&path, json);
+        assert_eq!(decode(&path, 1).expect("poster").len(), 1);
     }
 
     #[test]
