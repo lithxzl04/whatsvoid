@@ -40,7 +40,7 @@ fn fetchable(action: &wa::sync_action_value::StickerAction) -> bool {
 }
 
 /// A download error without the CDN paths and tokens it may quote.
-fn redacted(error: &str) -> String {
+pub(super) fn redacted(error: &str) -> String {
     use fastframe_log::redact;
     redact::words(error, |word| {
         redact::is_link(word) || word.contains("/v/") || word.contains("oh=")
@@ -1407,9 +1407,7 @@ mod tests {
                 card: None,
                 chat: chat.clone(),
                 id: "s3".into(),
-                result: Err(
-                    "received a server error response: code=429, text='rate-overlimit'".into(),
-                ),
+                result: Err(super::super::sticker_pace::cdn_error(429)),
             })
             .await;
         assert!(!worker.sticker_pace.open(Instant::now()));
@@ -1437,7 +1435,7 @@ mod tests {
                 card: None,
                 chat: chat.clone(),
                 id: "s1".into(),
-                result: Err("Download failed with status: 403".into()),
+                result: Err(super::super::sticker_pace::cdn_error(403)),
             })
             .await;
         assert!(
@@ -1466,9 +1464,7 @@ mod tests {
                 card: None,
                 chat: chat.clone(),
                 id: "s1".into(),
-                result: Err(
-                    "received a server error response: code=429, text='rate-overlimit'".into(),
-                ),
+                result: Err(super::super::sticker_pace::cdn_error(429)),
             })
             .await;
         assert!(worker.sticker_resume, "the rest waits for the pause");
@@ -1566,7 +1562,7 @@ mod tests {
                 card: None,
                 chat: chat.clone(),
                 id: "s1".into(),
-                result: Err("Download failed with status: 403".into()),
+                result: Err(super::super::sticker_pace::cdn_error(403)),
             })
             .await;
         assert!(
@@ -1603,7 +1599,7 @@ mod tests {
                 card: None,
                 chat: chat.clone(),
                 id: "s1".into(),
-                result: Err("Download failed with status: 403".into()),
+                result: Err(super::super::sticker_pace::cdn_error(403)),
             })
             .await;
         let listed = |events: &std::sync::mpsc::Receiver<Event>| {
@@ -1927,10 +1923,7 @@ mod tests {
                 crate::backend::sticker_store::content_hash(&bytes)
             })
             .collect();
-        worker.favorite_fetched(
-            &hashes[0],
-            Err("Download media not found/expired with status: 410".to_owned()),
-        );
+        worker.favorite_fetched(&hashes[0], Err(super::super::sticker_pace::cdn_error(410)));
         worker.sticker_pace = Default::default();
         worker.fetch_missing_favorites();
         let queued = worker.sticker_pace.take(Instant::now(), 0);

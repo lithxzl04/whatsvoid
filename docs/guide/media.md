@@ -21,7 +21,11 @@ Favorites, and stickers from locked chats, stay out of it.
 
 Right-click a sticker in a chat or the picker to add it to your
 **Favorites**. Favorites stay in sync with your phone: a sticker you favorite
-or unfavorite on either side follows on the other.
+or unfavorite on either side follows on the other. A favorite saved long ago,
+often one of WhatsApp's own stickers, may be gone from WhatsApp's servers:
+WhatsVoid asks for it again a week later, and it appears on the next
+connection once a copy reaches this computer, for example when it is sent in
+any chat.
 
 Click a downloaded sticker in a chat to see it on its own, larger and playing
 if it is animated, with **Add to favorites** or **Remove from favorites** below

@@ -8914,8 +8914,8 @@ impl Worker {
                         self.sticker_pace.limited(Instant::now());
                         self.sticker_resume = true;
                     }
-                    Err(_error) => {
-                        log::warn!("could not fetch a sticker");
+                    Err(error) => {
+                        log::warn!("could not fetch a sticker: {}", stickers::redacted(error));
                         self.sticker_failed.insert(hash);
                     }
                 }

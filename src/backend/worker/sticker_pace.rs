@@ -71,17 +71,40 @@ impl Pace {
     }
 }
 
+// whatsapp-rust writes a download failure's status in its `MediaFailure`
+// diagnostic (`http_status: Some(410)`, `iq_code: Some(429)`); the tests
+// build the library's own errors, so a change of wording fails them.
+
 /// Whether a download error is the server's rate limit.
 pub(super) fn rate_limited(error: &str) -> bool {
-    error.contains("rate-overlimit") || error.contains("code=429") || error.contains("status: 429")
+    ["http_status: Some(429)", "iq_code: Some(429)", "code=429"]
+        .iter()
+        .any(|status| error.contains(status))
 }
 
 /// Whether a download error means the file is gone from the servers, so
 /// asking again soon cannot help.
 pub(super) fn gone(error: &str) -> bool {
-    ["status: 403", "status: 404", "status: 410"]
-        .iter()
-        .any(|status| error.contains(status))
+    [
+        "http_status: Some(403)",
+        "http_status: Some(404)",
+        "http_status: Some(410)",
+    ]
+    .iter()
+    .any(|status| error.contains(status))
+}
+
+/// A download error as the worker sees it: the library's own error,
+/// carrying the CDN's status, turned into text.
+#[cfg(test)]
+pub(super) fn cdn_error(status: u16) -> String {
+    use whatsapp_rust::download::ClientDownloadError;
+    let cause = anyhow::Error::new(whatsapp_rust::http::HttpStatusError { status });
+    match status {
+        403 | 404 | 410 => ClientDownloadError::ReferenceRejected(cause),
+        _ => ClientDownloadError::HostsUnreachable(cause),
+    }
+    .to_string()
 }
 
 #[cfg(test)]
@@ -122,14 +145,18 @@ mod tests {
 
     #[test]
     fn errors_are_read_the_way_the_library_writes_them() {
+        for status in [403, 404, 410] {
+            assert!(gone(&cdn_error(status)), "{status} is gone");
+            assert!(!rate_limited(&cdn_error(status)), "{status} is no limit");
+        }
+        assert!(rate_limited(&cdn_error(429)));
+        assert!(!gone(&cdn_error(429)));
         assert!(rate_limited(
             "received a server error response: code=429, text='rate-overlimit'"
         ));
-        assert!(gone("Download failed with status: 403"));
-        assert!(gone("Download media not found/expired with status: 410"));
-        assert!(!gone(
-            "received a server error response: code=429, text='rate-overlimit'"
-        ));
-        assert!(!rate_limited("Download failed with status: 403"));
+        // A failure of another kind is neither, so it is asked again later.
+        for status in [500, 503] {
+            assert!(!gone(&cdn_error(status)) && !rate_limited(&cdn_error(status)));
+        }
     }
 }
