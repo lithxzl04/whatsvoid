@@ -7988,6 +7988,7 @@ impl Worker {
                 raw,
                 turn,
             } => self.outbound(chat, *row, raw, turn),
+            Command::Staged { row, raw, .. } => self.store_message(*row, Some(raw), None),
             Command::SendSticker {
                 chat,
                 path,
@@ -12346,13 +12347,17 @@ impl Worker {
         let me = self.me();
         let sound = self.sticker_sounds.get(&path).cloned();
         tokio::spawn(async move {
+            // A failure names the staged message it fails, or none before one is.
+            let unstaged = |error: String| (String::new(), error);
             let outcome = async {
                 let bytes = tokio::fs::read(&path)
                     .await
-                    .map_err(|error| error.to_string())?;
+                    .map_err(|error| unstaged(error.to_string()))?;
                 let Some(sent) = sound else {
-                    let prepared = prepare_sticker(&client, bytes).await?;
-                    return quoted_outbound(
+                    // The bubble shows as pending while the upload runs, as a
+                    // text's does while it sends.
+                    let prepared = prepare_sticker(bytes.clone()).await.map_err(unstaged)?;
+                    let (row, raw) = quoted_outbound(
                         &client,
                         &chat,
                         &me,
@@ -12362,15 +12367,27 @@ impl Worker {
                         Vec::new(),
                         quote,
                     )
-                    .await;
+                    .await
+                    .map_err(unstaged)?;
+                    let _ = commands.send(Command::Staged {
+                        chat: chat.clone(),
+                        row: Box::new(row.clone()),
+                        raw: raw.clone(),
+                    });
+                    let raw = upload_sticker(&client, &raw, bytes)
+                        .await
+                        .map_err(|error| (row.id.clone(), error))?;
+                    return Ok((row, raw));
                 };
                 // The quote goes on the sticker itself: the wrapper around
                 // it carries none.
                 let mut prepared = resent_sound_sticker(sent, bytes);
-                let shown = attach_quote(&mut prepared.message, quote)?;
+                let shown = attach_quote(&mut prepared.message, quote).map_err(unstaged)?;
                 wrap_sound_sticker(&mut prepared.message);
                 let (mut row, raw) =
-                    file_outbound(&client, &chat, &me, &dir, prepared, None, Vec::new()).await?;
+                    file_outbound(&client, &chat, &me, &dir, prepared, None, Vec::new())
+                        .await
+                        .map_err(unstaged)?;
                 row.quoted = shown;
                 Ok((row, raw))
             }
@@ -12384,10 +12401,10 @@ impl Worker {
                         turn: None,
                     });
                 }
-                Err(error) => {
+                Err((id, error)) => {
                     let _ = commands.send(Command::Sent {
                         chat,
-                        id: String::new(),
+                        id,
                         error: Some(format!("Could not send the sticker: {error}")),
                     });
                 }
@@ -12474,7 +12491,17 @@ impl Worker {
             Some(turn) => Some(turn.done),
             None => None,
         };
+        // Its staged bubble was deleted while the upload ran.
+        if self.message_was_removed(&chat, &row.id) {
+            return;
+        }
         let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
+            // A staged bubble would otherwise wait forever; others have none.
+            self.awaiting_ack.remove(&row.id);
+            let _ = self
+                .archive
+                .set_status(&chat, &row.id, Delivery::Failed, crate::util::now());
+            self.emit_message(&chat, &row.id);
             self.emit(Event::Error("Not connected to WhatsApp".to_owned()));
             return;
         };
@@ -14425,7 +14452,9 @@ fn wrap_sound_sticker(message: &mut wa::Message) {
     message.audio_sticker_message = MessageField::some(wrapper);
 }
 
-async fn prepare_sticker(client: &Client, bytes: Vec<u8>) -> Result<Prepared, String> {
+/// A sticker message for `bytes` without the references of an upload, so
+/// its bubble can show while [`upload_sticker`] runs.
+async fn prepare_sticker(bytes: Vec<u8>) -> Result<Prepared, String> {
     let (animated, width, height) = tokio::task::spawn_blocking({
         let bytes = bytes.clone();
         move || {
@@ -14438,22 +14467,11 @@ async fn prepare_sticker(client: &Client, bytes: Vec<u8>) -> Result<Prepared, St
     })
     .await
     .map_err(|error| error.to_string())??;
-    let upload = client
-        .upload(bytes.clone(), MediaType::Sticker, UploadOptions::default())
-        .await
-        .map_err(|error| error.to_string())?;
     let message = {
         let mut proto = wa::Message::default();
         proto.sticker_message = MessageField::some({
             let mut proto = wa::message::StickerMessage::default();
-            proto.url = Some(upload.url);
-            proto.direct_path = Some(upload.direct_path);
-            proto.media_key = Some(upload.media_key.to_vec());
-            proto.file_enc_sha256 = Some(upload.file_enc_sha256.to_vec());
-            proto.file_sha256 = Some(upload.file_sha256.to_vec());
-            proto.file_length = Some(upload.file_length);
             proto.mimetype = Some("image/webp".to_owned());
-            proto.media_key_timestamp = Some(upload.media_key_timestamp);
             proto.is_animated = Some(animated);
             proto.width = Some(width);
             proto.height = Some(height);
@@ -14478,6 +14496,28 @@ async fn prepare_sticker(client: &Client, bytes: Vec<u8>) -> Result<Prepared, St
         mime: "image/webp".to_owned(),
         file_name: None,
     })
+}
+
+/// Uploads a staged sticker and returns its message (`raw`, as
+/// [`prepare_sticker`] made it) with the upload's references filled in.
+async fn upload_sticker(client: &Client, raw: &[u8], bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    let mut message = wa::Message::decode_from_slice(raw).map_err(|error| error.to_string())?;
+    let sticker = message
+        .sticker_message
+        .as_option_mut()
+        .ok_or("not a sticker")?;
+    let upload = client
+        .upload(bytes, MediaType::Sticker, UploadOptions::default())
+        .await
+        .map_err(|error| error.to_string())?;
+    sticker.url = Some(upload.url);
+    sticker.direct_path = Some(upload.direct_path);
+    sticker.media_key = Some(upload.media_key.to_vec());
+    sticker.file_enc_sha256 = Some(upload.file_enc_sha256.to_vec());
+    sticker.file_sha256 = Some(upload.file_sha256.to_vec());
+    sticker.file_length = Some(upload.file_length);
+    sticker.media_key_timestamp = Some(upload.media_key_timestamp);
+    Ok(message.encode_to_vec())
 }
 
 fn percent_encode(text: &str) -> String {
@@ -27737,6 +27777,67 @@ mod send_order_tests {
         worker.outbound(chat, row, Vec::new(), Some(turn));
         assert!(!gate.cancel());
         assert!(!gate.is_cancelled());
+    }
+
+    fn staged_sticker(chat: &ChatId) -> Message {
+        let mut row = crate::archive::tests::message(chat, "sticker", 100, true);
+        row.status = Delivery::Pending;
+        row.content = Content::Sticker {
+            media: media(None, None, None, None),
+            animated: false,
+            audio: None,
+        };
+        row
+    }
+
+    /// A sticker shows as pending while it uploads; if it then cannot go
+    /// out, its bubble says so instead of waiting forever.
+    #[tokio::test]
+    async fn a_staged_sticker_shows_at_once_and_fails_if_it_cannot_go_out() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        let chat: ChatId = "1@s.whatsapp.net".into();
+        let row = staged_sticker(&chat);
+        worker
+            .handle_command(Command::Staged {
+                chat: chat.clone(),
+                row: Box::new(row.clone()),
+                raw: Vec::new(),
+            })
+            .await;
+        let stored = worker.archive.message(&chat, "sticker").unwrap().unwrap();
+        assert_eq!(stored.status, Delivery::Pending);
+        assert!(events.try_iter().any(|event| matches!(
+            event,
+            Event::Messages { messages, .. } if messages.iter().any(|m| m.id == "sticker")
+        )));
+        // The test worker has no client: the upload finished, the send cannot.
+        worker.outbound(chat.clone(), row, Vec::new(), None);
+        let stored = worker.archive.message(&chat, "sticker").unwrap().unwrap();
+        assert_eq!(stored.status, Delivery::Failed);
+    }
+
+    /// Deleted while its upload ran: the finished upload neither sends it
+    /// nor brings its bubble back.
+    #[tokio::test]
+    async fn a_sticker_deleted_while_uploading_is_not_sent() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        let chat: ChatId = "1@s.whatsapp.net".into();
+        let row = staged_sticker(&chat);
+        worker
+            .handle_command(Command::Staged {
+                chat: chat.clone(),
+                row: Box::new(row.clone()),
+                raw: Vec::new(),
+            })
+            .await;
+        worker.archive.delete_message(&chat, "sticker").unwrap();
+        events.try_iter().for_each(drop);
+        worker.outbound(chat.clone(), row, Vec::new(), None);
+        assert!(worker.archive.message(&chat, "sticker").unwrap().is_none());
+        assert!(
+            events.try_iter().next().is_none(),
+            "no error, no bubble: it is simply not sent"
+        );
     }
 
     #[test]

@@ -1177,6 +1177,13 @@ pub enum Command {
         /// one staged before it.
         turn: Option<SendTurn>,
     },
+    /// Internal attachment shown as pending while its upload runs; its
+    /// `Outbound` (same id) or a failed `Sent` follows.
+    Staged {
+        chat: ChatId,
+        row: Box<Message>,
+        raw: Vec<u8>,
+    },
     /// Phone numbers a group's metadata named, as (privacy id, number).
     LearnNumbers(Vec<(String, String)>),
     /// Internal send audience. The sender waits for it to be archived.
