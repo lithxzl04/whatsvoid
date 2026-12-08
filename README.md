@@ -122,12 +122,6 @@ previews. Clicks open the announced message; reading a chat withdraws its
 tracked notifications. OS permissions and notification presentation still apply.
 
 
-## More native apps
-
-**Want Spotify just as fast and native?** [Spotifast](https://spotifast.rocks)
-is WhatsVoid's sibling. Both are built on
-[fastframe](https://fastframe.dev).
-
 ## Acknowledgements
 
 WhatsVoid uses [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust),
@@ -143,12 +137,3 @@ could get an account suspended. Use it at your own risk. WhatsApp is a
 trademark of WhatsApp LLC.
 
 Licensed under the [MIT License](LICENSE).
-
-## Star history
-
-<a href="https://www.star-history.com/?repos=crmne%2Fwhatsvoid&amp;type=date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=lithxzl04/whatsvoid&amp;type=date&amp;theme=dark">
-    <img alt="WhatsVoid GitHub stars over time" src="https://api.star-history.com/chart?repos=lithxzl04/whatsvoid&amp;type=date">
-  </picture>
-</a>
