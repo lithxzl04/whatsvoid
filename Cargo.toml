@@ -83,7 +83,12 @@ tiny-skia = { version = "0.12", default-features = false, features = ["std", "si
 # (#1870, #1880, #1883); ZapFast #1052. Back to crates.io once released. `voip` is the call stack:
 # signaling, the sans-IO media engine with MLOW and libopus codecs, and the
 # native UDP relay transport.
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "91fbb7872e273d8071fe5e5d6d30b28edb16188b", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "voip"] }
+# lithxzl04/whatsapp-rust whatsvoid-group-400: 91fbb78 plus a backport of
+# oxidezap/whatsapp-rust#2234. Since 2026-12-07 the server refuses the
+# reason-less prekey fetch used to learn an unknown member's identity, failing
+# group sends with 400 bad-request (oxidezap/whatsapp-rust#2233). Back to
+# oxidezap once #2234 merges and the newer API is ported.
+whatsapp-rust = { git = "https://github.com/lithxzl04/whatsapp-rust", rev = "2a618f86bccbe149549be2bb021214a67cfd0b54", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "voip"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "fs", "net", "io-util"] }
 # Queue between the call's audio streams and the engine.
 async-channel = "2.5"
