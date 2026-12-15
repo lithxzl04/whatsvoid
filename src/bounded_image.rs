@@ -63,11 +63,18 @@ const PHOTO: Bound = Bound {
     max_alloc: 512 * 1024 * 1024,
 };
 
-fn bound_for(uri: &str) -> Bound {
-    if uri.starts_with("bytes://") {
+/// `texture_side` is the GPU's largest texture side: egui_glow panics on a
+/// texture past it, so a photo over it is refused like one over the cap.
+fn bound_for(uri: &str, texture_side: usize) -> Bound {
+    let side = u32::try_from(texture_side).unwrap_or(u32::MAX);
+    let bound = if uri.starts_with("bytes://") {
         THUMBNAIL
     } else {
         PHOTO
+    };
+    Bound {
+        max_side: bound.max_side.min(side),
+        ..bound
     }
 }
 
@@ -203,7 +210,8 @@ impl ImageLoader for BoundedImageLoader {
                 if deferred(&bytes) {
                     return Err(LoadError::NotSupported);
                 }
-                self.spawn_decode(ctx, uri, bound_for(uri), &bytes);
+                let texture_side = ctx.input(|input| input.max_texture_side);
+                self.spawn_decode(ctx, uri, bound_for(uri, texture_side), &bytes);
                 Ok(ImagePoll::Pending { size: None })
             }
             Ok(BytesPoll::Pending { size }) => Ok(ImagePoll::Pending { size }),
@@ -314,6 +322,24 @@ mod tests {
         assert!(
             decode_bounded(&bomb, PHOTO).is_err(),
             "the pixel bomb must be rejected under the photo bound too"
+        );
+    }
+
+    #[test]
+    fn a_photo_past_the_gpu_texture_side_is_refused_not_drawn() {
+        // A 17000x1 photo fits under the 30000 cap and the allocation
+        // allowance, but an HD 4400 takes textures up to 16384 a side.
+        let long = encode_png(17_000, 1);
+        let bound = bound_for("file:///photo.jpg", 16_384);
+        assert_eq!(bound.max_side, 16_384);
+        assert!(decode_bounded(&long, bound).is_err());
+        assert!(
+            decode_bounded(&long, PHOTO).is_ok(),
+            "only the GPU cap refuses it"
+        );
+        assert_eq!(
+            bound_for("bytes://thumb", 16_384).max_side,
+            THUMBNAIL.max_side
         );
     }
 
