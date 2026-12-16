@@ -1635,6 +1635,10 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
             }
             if app.editing.is_some() {
                 edit_strip(app, ui);
+            } else if let Some(reply_id) = app.reply_to.clone()
+                && reply_id.chat.as_deref() == Some(crate::status::BROADCAST)
+            {
+                status_reply_strip(app, ui, &chat.id, &reply_id.id);
             } else if let Some(reply_id) = app.reply_to.clone() {
                 let quoted = app.reply_preview(&reply_id, &chat.id).cloned();
                 match quoted {
@@ -2568,13 +2572,38 @@ fn edit_strip(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn reply_strip(app: &mut App, ui: &mut egui::Ui, quoted: &Message) {
-    let palette = app.palette;
     let who = if quoted.from_me {
         "You".to_owned()
     } else {
         app.display_name_or(&quoted.sender, quoted.sender_name.as_deref())
     };
     let summary = markup::plain(&quoted.summary_in(app.locale), &app.mention_list(quoted));
+    reply_strip_lines(app, ui, &format!("Replying to {who}"), &summary);
+}
+
+/// The strip above the composer for a reply to the author's Status update
+/// `id`, read from the updates the window holds.
+fn status_reply_strip(app: &mut App, ui: &mut egui::Ui, author: &str, id: &str) {
+    let item = app
+        .statuses
+        .iter()
+        .find(|item| item.sender == author && item.id == id);
+    let who = app.display_name_or(author, item.and_then(|item| item.name.as_deref()));
+    let title = format!(
+        "Replying to {who} · {}",
+        crate::i18n::gettext(app.locale, "Status")
+    );
+    // An update that expired while the reply was open still goes quoted: the
+    // worker reads it from the archive, and refuses the send if it is gone.
+    let summary = match item {
+        Some(item) => item.content.summary_in(app.locale),
+        None => crate::i18n::gettext(app.locale, "Status update unavailable").into_owned(),
+    };
+    reply_strip_lines(app, ui, &title, &summary);
+}
+
+fn reply_strip_lines(app: &mut App, ui: &mut egui::Ui, title: &str, summary: &str) {
+    let palette = app.palette;
     let strip = widgets::raised(ui, &palette, strip_frame(&palette), |ui| {
         ui.set_width(ui.available_width().max(0.0));
         ui.horizontal(|ui| {
@@ -2583,13 +2612,8 @@ fn reply_strip(app: &mut App, ui: &mut egui::Ui, quoted: &Message) {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.set_max_width((ui.available_width() - 40.0).max(0.0));
-                widgets::rich_text(
-                    ui,
-                    &format!("Replying to {who}"),
-                    theme::semibold(12.5),
-                    palette.accent,
-                );
-                widgets::rich_text(ui, &summary, theme::regular(12.5), palette.secondary);
+                widgets::rich_text(ui, title, theme::semibold(12.5), palette.accent);
+                widgets::rich_text(ui, summary, theme::regular(12.5), palette.secondary);
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if theme::icon_button(
@@ -6263,7 +6287,10 @@ fn quote_block(
 ) {
     let palette = view.palette;
     let mine = quotes_me(view, quoted);
-    let who = quoted_sender_name(view, quoted, "You");
+    let mut who = quoted_sender_name(view, quoted, "You");
+    if quoted.chat.as_deref() == Some(crate::status::BROADCAST) {
+        who = format!("{who} · {}", crate::i18n::gettext(view.locale, "Status"));
+    }
     let summary = markup::plain(
         &quoted.summary_in(view.locale),
         &quote_mentions(view, quoted),
@@ -8009,9 +8036,15 @@ pub(crate) fn copy_key_action(
 
 /// What clicking a quote does: the list moves to the replied message, which
 /// it brings into view, loading older history when needed. A private reply
-/// quotes a message of another chat, which opens at it.
+/// quotes a message of another chat, which opens at it, and a Status reply
+/// the update, while it is kept.
 pub(crate) fn quote_jump_action(quoted: &crate::model::Quoted) -> Action {
     match &quoted.chat {
+        // A reply to a Status update opens the update.
+        Some(chat) if chat == crate::status::BROADCAST => Action::OpenStatus {
+            sender: quoted.sender.clone(),
+            id: quoted.id.clone(),
+        },
         Some(chat) => Action::OpenMessage {
             chat: chat.clone(),
             message: quoted.id.clone(),

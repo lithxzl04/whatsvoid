@@ -9990,6 +9990,9 @@ impl Worker {
         if id.is_empty() {
             return Err(unavailable);
         }
+        if source == crate::status::BROADCAST {
+            return self.status_quote(chat, id).map(Some);
+        }
         let row = self
             .archive
             .message(source, id)

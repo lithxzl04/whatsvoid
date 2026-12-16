@@ -64,8 +64,17 @@ you), and views from before this version are not known.
 Open one of your updates and use the bin button to delete it for everyone it
 went to. An update you posted from another device is deleted there.
 
-Replying and reacting are not available yet, and a voice update shows only
-its sign.
+## Replying to an update
+
+**Reply** under a contact's open update, or `R`, opens your chat with them
+with the update quoted above the composer. Write, attach or record as in any
+reply; it reaches them as a reply to their status, as one sent from the phone
+does. The quote in the chat reads **Status** beside their name, and clicking
+it opens the update again while it lasts. Replies to your own updates show
+the same way. An update that has expired, or was deleted, can no longer be
+quoted, and the reply goes back to the composer unsent.
+
+Reacting is not available yet, and a voice update shows only its sign.
 
 ---
 

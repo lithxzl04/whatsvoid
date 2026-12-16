@@ -3884,6 +3884,11 @@ pub enum Action {
         chat: ChatId,
         message: String,
     },
+    /// Opens the author's chat with this Status update quoted.
+    ReplyStatus {
+        sender: ChatId,
+        id: String,
+    },
     CancelReply,
     /// Stops sending the file with this upload id.
     CancelUpload(u64),

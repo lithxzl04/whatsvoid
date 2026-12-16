@@ -924,7 +924,47 @@ fn status_media(raw: &wa::Message) -> Option<(Box<dyn Downloadable>, String)> {
     ))
 }
 
-const STATUS_BROADCAST: &str = "status@broadcast";
+const STATUS_BROADCAST: &str = crate::status::BROADCAST;
+
+impl Worker {
+    /// Quotes an update for a reply in its author's chat, as the phone does:
+    /// the context names `status@broadcast` as the quote's chat and the author
+    /// as its sender. The update must still be in the archive.
+    pub(super) fn status_quote(
+        &self,
+        chat: &str,
+        id: &str,
+    ) -> Result<(wa::ContextInfo, Quoted), Refusal> {
+        let unavailable = Refusal::QuoteUnavailable;
+        let author = self.canonical_str(chat);
+        let raw = self
+            .archive
+            .status_raw(&author, id)
+            .map_err(|_| unavailable)?
+            .ok_or(unavailable)?;
+        let original = wa::Message::decode_from_slice(&raw).map_err(|_| unavailable)?;
+        let content = shown(&original).ok_or(unavailable)?;
+        let jid = Self::jid_of(chat).ok_or(unavailable)?;
+        let mut context = whatsapp_rust::wacore::proto_helpers::build_quote_context_with_info(
+            id.to_owned(),
+            &jid,
+            &Jid::status_broadcast(),
+            &jid,
+            &original,
+        );
+        silence_everyone(&mut context);
+        let shown = Quoted {
+            chat: Some(STATUS_BROADCAST.to_owned()),
+            labelled: Some(content.labelled()),
+            summary: content.summary(),
+            sender_name: self.name_for(&author),
+            sender: author,
+            id: id.to_owned(),
+            mentions: Vec::new(),
+        };
+        Ok((context, shown))
+    }
+}
 
 /// The id of the update this message deletes, if it is a deletion.
 fn revoked_id(raw: &wa::Message) -> Option<&str> {
@@ -1349,6 +1389,47 @@ mod tests {
         // Delivered again, nothing changes and nothing is sent.
         worker.ingest(&text("A day outside"), &info(PEER, "one", now));
         assert_eq!(shown_ids(&events), None);
+    }
+
+    #[test]
+    fn a_reply_quotes_the_update_in_its_authors_chat() {
+        let (mut worker, _events, _commands, _runtime) = worker();
+        worker.ingest(
+            &text("A day outside"),
+            &info(PEER, "one", crate::util::now()),
+        );
+        let target = |id: &str| crate::model::ReplyTarget {
+            id: id.into(),
+            chat: Some(STATUS_BROADCAST.into()),
+        };
+        let (context, shown) = worker
+            .quote_target(PEER, Some(&target("one")))
+            .unwrap()
+            .unwrap();
+        assert_eq!(context.remote_jid.as_deref(), Some(STATUS_BROADCAST));
+        assert_eq!(context.participant.as_deref(), Some(PEER));
+        assert_eq!(context.stanza_id.as_deref(), Some("one"));
+        assert_eq!(
+            context
+                .quoted_message
+                .as_option()
+                .unwrap()
+                .conversation
+                .as_deref(),
+            Some("A day outside")
+        );
+        assert_eq!(shown.chat.as_deref(), Some(STATUS_BROADCAST));
+        assert_eq!(
+            (shown.sender.as_str(), shown.summary.as_str()),
+            (PEER, "A day outside")
+        );
+        // Another author's chat, or an update that is gone, quotes nothing.
+        for (chat, id) in [(OTHER, "one"), (PEER, "gone")] {
+            assert_eq!(
+                worker.quote_target(chat, Some(&target(id))).err(),
+                Some(Refusal::QuoteUnavailable)
+            );
+        }
     }
 
     #[test]

@@ -3,6 +3,8 @@
 
 use crate::model::Content;
 
+/// The chat id updates are posted to, which a reply's quote names.
+pub const BROADCAST: &str = "status@broadcast";
 /// An update expires 24 hours after it was posted.
 pub const LIFETIME: i64 = 24 * 60 * 60;
 /// How far ahead of this computer's clock a post time may be. The server

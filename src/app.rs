@@ -5490,7 +5490,9 @@ impl App {
 
     /// Rechecks source-chat authorization for every retained private quote.
     fn reply_source_visible(&self, target: &crate::model::ReplyTarget, destination: &str) -> bool {
+        // An update has no chat row; its author's chat is the destination.
         target.chat.is_none()
+            || target.chat.as_deref() == Some(crate::status::BROADCAST)
             || self
                 .chat(target.source_chat(destination))
                 .is_some_and(|chat| !chat.locked || self.locked_folder_open())
@@ -8465,6 +8467,38 @@ impl App {
                     self.focus_composer = true;
                 }
             }
+            Action::ReplyStatus { sender, id } => {
+                let Some(item) = self
+                    .statuses
+                    .iter()
+                    .find(|item| item.sender == sender && item.id == id && !item.own)
+                else {
+                    return;
+                };
+                if self.chat(&sender).is_some_and(|chat| {
+                    chat.read_only || (chat.locked && !self.locked_folder_open())
+                }) {
+                    return;
+                }
+                let name = self.display_name_or(&sender, item.name.as_deref());
+                // The viewer gives way, and its video stops with it.
+                self.status_view = None;
+                self.apply(
+                    Action::StartChat {
+                        id: sender.clone(),
+                        name,
+                        dismiss_dialog: true,
+                    },
+                    ctx,
+                );
+                if self.open_chat.as_deref() == Some(sender.as_str()) {
+                    self.reply_to = Some(crate::model::ReplyTarget {
+                        id,
+                        chat: Some(crate::status::BROADCAST.to_owned()),
+                    });
+                    self.focus_composer = true;
+                }
+            }
             Action::CancelReply => {
                 self.reply_to = None;
                 self.reply_when_loaded = None;
@@ -9924,6 +9958,18 @@ impl App {
                 self.refocus_composer(ctx);
             }
             Action::OpenStatus { sender, id } => {
+                // A quote in a chat opens the update it replied to, while it
+                // is still kept.
+                if self.page != Page::Status {
+                    if !self
+                        .statuses
+                        .iter()
+                        .any(|item| item.sender == sender && item.id == id)
+                    {
+                        return;
+                    }
+                    self.apply(Action::Open(Page::Status), ctx);
+                }
                 // Opened again after a failed download, it tries once more.
                 if let Some(media) = crate::status::media_of(&mut self.statuses, &sender, &id)
                     && matches!(media.state, MediaState::Failed(_))
@@ -21840,6 +21886,85 @@ mod tests {
         assert!(commands.try_recv().is_err());
         // "a" is now seen in full, yet the walk stays as it opened.
         assert_eq!(app.status_view.as_ref().unwrap().authors, walk);
+    }
+
+    /// Replying to an update opens its author's chat with the update quoted,
+    /// and the quote in that chat opens the update again.
+    #[test]
+    fn replying_to_a_status_quotes_it_in_the_authors_chat() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        const AUTHOR: &str = "15550001111@s.whatsapp.net";
+        let update = |sender: &str, own: bool| crate::status::Item {
+            id: "one".into(),
+            sender: sender.into(),
+            own,
+            name: Some("Ana".into()),
+            timestamp: crate::util::now(),
+            content: Content::Text {
+                text: "Hi".into(),
+                preview: None,
+            },
+            background: None,
+            thumbnail: None,
+            seen: false,
+            viewers: Vec::new(),
+        };
+        app.statuses = vec![update(AUTHOR, false), update("me", true)];
+        let reply = |app: &mut App, sender: &str| {
+            app.apply(
+                Action::ReplyStatus {
+                    sender: sender.into(),
+                    id: "one".into(),
+                },
+                &ctx,
+            )
+        };
+        // Our own update, or one no longer kept, has nobody to reply to.
+        reply(&mut app, "me");
+        reply(&mut app, "15550002222@s.whatsapp.net");
+        assert_eq!(
+            (app.open_chat.as_deref(), app.reply_to.as_ref()),
+            (None, None)
+        );
+
+        app.apply(Action::Open(Page::Status), &ctx);
+        app.apply(
+            Action::OpenStatus {
+                sender: AUTHOR.into(),
+                id: "one".into(),
+            },
+            &ctx,
+        );
+        reply(&mut app, AUTHOR);
+        assert_eq!(app.page, Page::Chats);
+        assert!(app.status_view.is_none());
+        assert_eq!(app.open_chat.as_deref(), Some(AUTHOR));
+        let target = app.reply_to.clone().unwrap();
+        assert_eq!(
+            (target.id.as_str(), target.chat.as_deref()),
+            ("one", Some(crate::status::BROADCAST))
+        );
+        assert!(app.reply_source_visible(&target, AUTHOR));
+
+        let quoted = crate::model::Quoted {
+            chat: Some(crate::status::BROADCAST.into()),
+            id: "one".into(),
+            sender: AUTHOR.into(),
+            sender_name: None,
+            summary: "Hi".into(),
+            labelled: Some(false),
+            mentions: Vec::new(),
+        };
+        app.apply(crate::ui::conversation::quote_jump_action(&quoted), &ctx);
+        assert_eq!(app.page, Page::Status);
+        let open = app.status_view.as_ref().unwrap();
+        assert_eq!((open.sender.as_str(), open.id.as_str()), (AUTHOR, "one"));
+        // An update that is gone leaves the chat where it is.
+        app.apply(Action::Open(Page::Chats), &ctx);
+        app.statuses.clear();
+        app.apply(crate::ui::conversation::quote_jump_action(&quoted), &ctx);
+        assert_eq!(app.page, Page::Chats);
     }
 
     /// A Status video plays only while its update is open on the Status page.

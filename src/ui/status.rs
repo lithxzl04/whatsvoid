@@ -1459,26 +1459,40 @@ fn viewer(
         }
     }
 
-    // Who has seen ours, under it: a click lists them.
-    let seen_by = item.own.then(|| {
-        Rect::from_center_size(
-            pos2(pane.center().x, pane.bottom() - 30.0),
-            vec2(88.0, 32.0),
-        )
-    });
-    if let Some(spot) = seen_by {
+    // Under it, who has seen ours, or a reply to theirs: a click lists them
+    // or opens the author's chat with the update quoted.
+    let footer = Rect::from_center_size(
+        pos2(pane.center().x, pane.bottom() - 30.0),
+        vec2(88.0, 32.0),
+    );
+    {
         let count = item.viewers.len();
-        let spoken = ngettext(
-            locale,
-            "Seen by {} person",
-            "Seen by {} people",
-            count as u32,
-        )
-        .replace("{}", &count.to_string());
+        let (icon, label, spoken) = if item.own {
+            let spoken = ngettext(
+                locale,
+                "Seen by {} person",
+                "Seen by {} people",
+                count as u32,
+            )
+            .replace("{}", &count.to_string());
+            (Icon::Eye, count.to_string(), spoken)
+        } else {
+            let reply = gettext(locale, "Reply").into_owned();
+            (Icon::Reply, reply.clone(), reply)
+        };
+        let label = ui
+            .painter()
+            .layout_no_wrap(label, theme::semibold(14.0), ink);
+        let width = 18.0 + 6.0 + label.size().x;
+        // Wide enough for a translated "Reply", as narrow as a count.
+        let spot = Rect::from_center_size(
+            footer.center(),
+            vec2((width + 28.0).max(footer.width()), footer.height()),
+        );
         let response = ui
             .interact(
                 spot,
-                egui::Id::new(("status-viewers", &item.id)),
+                egui::Id::new(("status-footer", &item.sender, &item.id)),
                 Sense::click(),
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1493,14 +1507,10 @@ fn viewer(
             colours.shade
         };
         ui.painter().rect_filled(spot, 16.0, shade);
-        let label = ui
-            .painter()
-            .layout_no_wrap(count.to_string(), theme::semibold(14.0), ink);
-        let width = 18.0 + 6.0 + label.size().x;
         let start = spot.center().x - width / 2.0;
         theme::paint_icon(
             ui,
-            Icon::Eye,
+            icon,
             Rect::from_center_size(pos2(start + 9.0, spot.center().y), Vec2::splat(18.0)),
             18.0,
             ink,
@@ -1511,17 +1521,14 @@ fn viewer(
             ink,
         );
         if response.clicked() {
-            actions.push(Action::ShowDialog(Dialog::StatusViewers(item.id.clone())));
+            actions.push(footer_action(item));
         }
     }
 
     // The update itself, which takes the clicks that step through.
     let content = Rect::from_min_max(
         pos2(pane.left(), row_top + 48.0),
-        pos2(
-            pane.right(),
-            seen_by.map_or(pane.bottom() - 16.0, |spot| spot.top() - 8.0),
-        ),
+        pos2(pane.right(), footer.top() - 8.0),
     );
     let response = ui
         .interact(content, egui::Id::new("status-viewer"), Sense::click())
@@ -1570,6 +1577,9 @@ fn viewer(
             }
             if super::keys::take_plain(input, Key::Space) {
                 paused = !paused;
+            }
+            if !item.own && super::keys::take_plain(input, Key::R) {
+                actions.push(footer_action(item));
             }
         });
     }
@@ -1643,6 +1653,19 @@ fn viewer(
         open.started = started;
     }
     app.actions.extend(actions);
+}
+
+/// What the pill under an update does: list who has seen ours, or reply
+/// to someone else's in their chat.
+fn footer_action(item: &Item) -> Action {
+    if item.own {
+        Action::ShowDialog(Dialog::StatusViewers(item.id.clone()))
+    } else {
+        Action::ReplyStatus {
+            sender: item.sender.clone(),
+            id: item.id.clone(),
+        }
+    }
 }
 
 /// The update's own content inside `rect`: its text on its colour, its

@@ -2929,6 +2929,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             | "status-mine"
             | "status-viewers"
             | "status-photo"
+            | "status-reply"
             | "status-compose-photo" => {
                 app.page = Page::Status;
                 app.blocklist.ids = Some(Default::default());
@@ -3015,6 +3016,38 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     if part == "status-viewers" {
                         app.dialog = Some(Dialog::StatusViewers(mine.id));
                     }
+                }
+                // The first contact's chat: their reply to our update, and
+                // ours to theirs waiting in the composer.
+                if part == "status-reply"
+                    && let Some(first) = app.statuses.first().cloned()
+                    && let Some(mine) = app.statuses.iter().find(|item| item.own).cloned()
+                {
+                    let mut reply = message(
+                        &first.sender,
+                        "status-reply",
+                        false,
+                        now - 60,
+                        Content::text("Looks lovely!"),
+                    );
+                    reply.quoted = Some(Quoted {
+                        labelled: Some(false),
+                        chat: Some(crate::status::BROADCAST.into()),
+                        id: mine.id,
+                        sender: mine.sender,
+                        sender_name: None,
+                        summary: "A day outside".into(),
+                        mentions: Vec::new(),
+                    });
+                    app.conversations
+                        .entry(first.sender.clone())
+                        .or_default()
+                        .messages
+                        .push(reply);
+                    app.actions.push(crate::model::Action::ReplyStatus {
+                        sender: first.sender,
+                        id: first.id,
+                    });
                 }
                 // Writing a text update, then choosing who sees it: all but
                 // one of the saved contacts.
@@ -10492,6 +10525,7 @@ mod tests {
             "status-photo",
             "status-compose-photo",
             "status-viewers",
+            "status-reply",
             "status-compose",
             "status-compose-long",
             "status-audience",
@@ -10677,6 +10711,7 @@ mod tests {
             ("status-mine", wide),
             ("status-viewers", wide),
             ("status-viewers", narrow),
+            ("status-reply", wide),
             ("status-compose-long", wide),
             ("status-compose-long", narrow),
             ("status-privacy", wide),
@@ -22898,7 +22933,10 @@ mod tests {
                     }),
             );
         }
-        assert_eq!(opened, ["https://github.com/lithxzl04/whatsvoid/blob/main/docs/reference/themes.md"]);
+        assert_eq!(
+            opened,
+            ["https://github.com/lithxzl04/whatsvoid/blob/main/docs/reference/themes.md"]
+        );
     }
 
     /// The chat list is one clickable surface: each row starts where the one
