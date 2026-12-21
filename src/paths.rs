@@ -9,6 +9,18 @@ use directories::ProjectDirs;
 
 use crate::model::AccountId;
 
+// Each log precedes its database. A session at the destination ends migration.
+const DATABASES: [&str; 8] = [
+    "session.db-wal",
+    "session.db-shm",
+    "session.db-journal",
+    "archive.db-wal",
+    "archive.db-shm",
+    "archive.db-journal",
+    "archive.db",
+    "session.db",
+];
+
 #[derive(Clone, Debug)]
 pub struct AppDirs {
     pub config: PathBuf,
@@ -47,20 +59,6 @@ impl AppDirs {
             state,
             cache: project.cache_dir().to_path_buf(),
         })
-    }
-
-    /// Only the tests adopt an older layout; WhatsVoid itself never reads
-    /// ZapFast's or FastsApp's directories.
-    #[cfg(test)]
-    fn adopt(&self, old: &Self) -> std::io::Result<()> {
-        for (from, to) in [
-            (&old.config, &self.config),
-            (&old.state, &self.state),
-            (&old.cache, &self.cache),
-        ] {
-            adopt_directory(from, to)?;
-        }
-        Ok(())
     }
 
     /// Places all data under one directory for tests and temporary runs.
@@ -130,23 +128,14 @@ impl AppDirs {
         &self,
         copy_key: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
     ) -> std::io::Result<()> {
-        // Side files first: a database is only moved after its log.
-        const DATABASES: [&str; 8] = [
-            "session.db-wal",
-            "session.db-shm",
-            "session.db-journal",
-            "session.db",
-            "archive.db-wal",
-            "archive.db-shm",
-            "archive.db-journal",
-            "archive.db",
-        ];
-        let pending: Vec<&str> = DATABASES
-            .into_iter()
-            .filter(|name| self.state.join(name).exists())
-            .collect();
+        let mut pending = Vec::new();
+        for name in DATABASES {
+            if self.state.join(name).try_exists()? {
+                pending.push(name);
+            }
+        }
         let dest = self.account(&AccountId::first());
-        if !pending.is_empty() && dest.session_db().exists() {
+        if !pending.is_empty() && dest.session_db().try_exists()? {
             log::warn!(
                 "single-account files beside a linked account folder are left alone: an older \
                  WhatsVoid may still be installed"
@@ -179,26 +168,29 @@ impl AppDirs {
         dest.ensure()?;
         // Refuse to mix two setups. Only an unrelated earlier file can be in
         // the way: a rename leaves nothing behind at its source.
-        let mut blocked: Vec<PathBuf> = pending
+        let stickers = self
+            .state
+            .join("stickers")
+            .is_dir()
+            .then(|| dest.saved_sticker_dir());
+        for path in pending
             .iter()
             .map(|name| dest.state.join(name))
-            .filter(|to| to.exists())
-            .collect();
-        if self.state.join("stickers").is_dir() && dest.saved_sticker_dir().exists() {
-            blocked.push(dest.saved_sticker_dir());
-        }
-        if !blocked.is_empty() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                format!(
-                    "{} holds a single-account setup, but {} already exists. Nothing was moved; move one of them away and start WhatsVoid again",
-                    self.state.display(),
-                    blocked[0].display()
-                ),
-            ));
+            .chain(stickers)
+        {
+            if path.try_exists()? {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    format!(
+                        "{} holds a single-account setup, but {} already exists. Nothing was moved; move one of them away and start WhatsVoid again",
+                        self.state.display(),
+                        path.display()
+                    ),
+                ));
+            }
         }
         let legacy_archive = self.state.join("archive.db");
-        if legacy_archive.exists() {
+        if pending.contains(&"archive.db") {
             copy_key(&legacy_archive, &dest.archive_db()).map_err(|error| {
                 std::io::Error::other(format!(
                     "Could not move the archive's key to the new account folder, so the archive was left where it is: {error}"
@@ -478,111 +470,6 @@ mod tests {
     }
 
     #[test]
-    fn rename_preserves_session_archive_settings_and_cached_files() {
-        for name in ["old", "older"] {
-            let root = root(name);
-            let old = AppDirs::under(&root.join(name));
-            let new = AppDirs::under(&root.join("whatsvoid"));
-            old.ensure().unwrap();
-            for path in [
-                old.settings_file(),
-                old.session_db(),
-                old.state.join("session.db-wal"),
-                old.archive_db(),
-                old.state.join("archive.db-wal"),
-                old.saved_sticker_dir().join("pack/sticker.webp"),
-                old.media_cache_dir().join("photo.jpg"),
-            ] {
-                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-                std::fs::write(path, b"preserved").unwrap();
-            }
-            new.adopt(&old).unwrap();
-            new.adopt(&old).unwrap(); // A second launch is a no-op.
-            for path in [
-                new.settings_file(),
-                new.session_db(),
-                new.state.join("session.db-wal"),
-                new.archive_db(),
-                new.state.join("archive.db-wal"),
-                new.saved_sticker_dir().join("pack/sticker.webp"),
-                new.media_cache_dir().join("photo.jpg"),
-            ] {
-                assert_eq!(std::fs::read(path).unwrap(), b"preserved");
-            }
-            assert!(!old.config.exists());
-            assert!(!old.state.exists());
-            assert!(!old.cache.exists());
-            std::fs::remove_dir_all(root).unwrap();
-        }
-    }
-
-    #[test]
-    fn newest_data_wins_without_merging_archives() {
-        let root = root("precedence");
-        let new = AppDirs::under(&root.join("new"));
-        let recent = AppDirs::under(&root.join("recent"));
-        let oldest = AppDirs::under(&root.join("oldest"));
-        recent.ensure().unwrap();
-        oldest.ensure().unwrap();
-        std::fs::create_dir_all(&new.config).unwrap();
-        std::fs::write(new.settings_file(), b"new settings").unwrap();
-        std::fs::write(recent.settings_file(), b"old settings").unwrap();
-        std::fs::write(recent.archive_db(), b"recent archive").unwrap();
-        std::fs::write(oldest.archive_db(), b"oldest archive").unwrap();
-        new.adopt(&recent).unwrap();
-        new.adopt(&oldest).unwrap();
-        assert_eq!(std::fs::read(new.settings_file()).unwrap(), b"new settings");
-        assert_eq!(
-            std::fs::read(recent.settings_file()).unwrap(),
-            b"old settings"
-        );
-        assert_eq!(std::fs::read(new.archive_db()).unwrap(), b"recent archive");
-        assert_eq!(
-            std::fs::read(oldest.archive_db()).unwrap(),
-            b"oldest archive"
-        );
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn shared_config_and_state_directory_moves_once() {
-        let root = root("shared");
-        let old = AppDirs {
-            config: root.join("old/data"),
-            state: root.join("old/data"),
-            cache: root.join("old/cache"),
-            runtime: root.join("old/run"),
-        };
-        let new = AppDirs {
-            config: root.join("new/data"),
-            state: root.join("new/data"),
-            cache: root.join("new/cache"),
-            runtime: root.join("new/run"),
-        };
-        old.ensure().unwrap();
-        std::fs::write(old.session_db(), b"session").unwrap();
-        new.adopt(&old).unwrap();
-        assert_eq!(std::fs::read(new.session_db()).unwrap(), b"session");
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn failed_migration_leaves_source_available_for_retry() {
-        let root = root("failure");
-        let old = AppDirs::under(&root.join("old"));
-        let new = AppDirs::under(&root.join("blocked/new"));
-        old.ensure().unwrap();
-        std::fs::write(old.session_db(), b"session").unwrap();
-        std::fs::write(root.join("blocked"), b"not a directory").unwrap();
-        assert!(new.adopt(&old).is_err());
-        assert_eq!(std::fs::read(old.session_db()).unwrap(), b"session");
-        std::fs::remove_file(root.join("blocked")).unwrap();
-        new.adopt(&old).unwrap();
-        assert_eq!(std::fs::read(new.session_db()).unwrap(), b"session");
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
     fn a_legacy_session_moves_into_the_first_account_folder() {
         let root = root("single-account");
         let dirs = AppDirs::under(&root);
@@ -674,27 +561,27 @@ mod tests {
     }
 
     #[test]
-    fn an_interrupted_move_finishes_with_its_log() {
-        let (root, dirs) = legacy("interrupted");
-        let account = dirs.account(&AccountId::first());
-        account.ensure().unwrap();
-        // The log went first, then the process stopped.
-        std::fs::rename(
-            dirs.state.join("archive.db-wal"),
-            account.state.join("archive.db-wal"),
-        )
-        .unwrap();
-        dirs.adopt_single_account_with(|_, _| Ok(())).unwrap();
-        assert_eq!(
-            std::fs::read(account.archive_db()).unwrap(),
-            b"encrypted pages"
-        );
-        assert_eq!(
-            std::fs::read(account.state.join("archive.db-wal")).unwrap(),
-            b"committed"
-        );
-        assert!(!dirs.archive_db().exists());
-        std::fs::remove_dir_all(root).unwrap();
+    fn migration_resumes_after_every_database_rename() {
+        for moved in 0..=DATABASES.len() {
+            let (root, dirs) = legacy("interrupted");
+            let account = dirs.account(&AccountId::first());
+            account.ensure().unwrap();
+            for name in DATABASES {
+                std::fs::write(dirs.state.join(name), name).unwrap();
+            }
+            for name in &DATABASES[..moved] {
+                std::fs::rename(dirs.state.join(name), account.state.join(name)).unwrap();
+            }
+            dirs.adopt_single_account_with(|_, _| Ok(())).unwrap();
+            for name in DATABASES {
+                assert_eq!(
+                    std::fs::read_to_string(account.state.join(name)).unwrap(),
+                    name
+                );
+                assert!(!dirs.state.join(name).exists());
+            }
+            std::fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]

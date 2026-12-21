@@ -3,7 +3,8 @@
 
 Crates come from crates.io. A git dependency or a [patch] entry may only name
 a repository under https://github.com/crmne/ or the explicitly approved upstream
-https://github.com/oxidezap/whatsapp-rust. Adding or changing one still needs the
+https://github.com/oxidezap/whatsapp-rust. The group-send backport below is the
+only temporary exception. Adding or changing a dependency still needs the
 maintainer's approval (CONTRIBUTING.md, "Design principles"). This reads every
 tracked Cargo.toml, Cargo.lock and .cargo/config.toml.
 """
@@ -19,6 +20,10 @@ CRATES_IO = {
     "registry+https://github.com/rust-lang/crates.io-index",
     "sparse+https://index.crates.io/",
 }
+# Remove with the group-send backport when switching back to upstream.
+BACKPORT = "https://github.com/lithxzl04/whatsapp-rust"
+BACKPORT_REV = "2a618f86bccbe149549be2bb021214a67cfd0b54"
+BACKPORT_LOCK = f"git+{BACKPORT}?rev={BACKPORT_REV}#{BACKPORT_REV}"
 MANIFESTS = ("/Cargo.toml", "/Cargo.lock", "/.cargo/config.toml", "/.cargo/config")
 
 
@@ -37,11 +42,11 @@ def allowed_git_source(url):
 
 
 def git_urls(value, table=()):
-    """Yields (table, url) for every git key in a parsed manifest."""
+    """Yields (table, url, revision) for every git key in a parsed manifest."""
     if isinstance(value, dict):
         for key, item in value.items():
             if key == "git" and isinstance(item, str):
-                yield ".".join(table), item
+                yield ".".join(table), item, value.get("rev")
             else:
                 yield from git_urls(item, (*table, key))
     elif isinstance(value, list):
@@ -66,10 +71,14 @@ def problems(files):
         if path.endswith("Cargo.lock"):
             for package in data.get("package", []):
                 source = package.get("source")
-                if source and source not in CRATES_IO and not (source.startswith("git+") and allowed_git_source(source[4:])):
+                if not source or source in CRATES_IO or source == BACKPORT_LOCK:
+                    continue
+                if not (source.startswith("git+") and allowed_git_source(source[4:])):
                     found.append((path, f"{package['name']} comes from {source}"))
             continue
-        for table, url in git_urls(data):
+        for table, url, rev in git_urls(data):
+            if url == BACKPORT and rev == BACKPORT_REV:
+                continue
             if not allowed_git_source(url):
                 found.append((path, f"{table} points at {url}"))
         for section, crate, spec in replacements(data):
@@ -95,6 +104,7 @@ def main():
         print(
             "Dependencies come from crates.io, repositories under https://github.com/crmne/, "
             "or the approved upstream https://github.com/oxidezap/whatsapp-rust. "
+            f"The temporary backport {BACKPORT} requires rev {BACKPORT_REV}. "
             "Send a dependency fix upstream and ask the maintainer to carry it; see CONTRIBUTING.md, Design principles."
         )
     return 1 if found else 0

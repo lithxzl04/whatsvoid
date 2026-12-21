@@ -26,13 +26,11 @@
 //! recognise at all (SVG), is deferred to egui_extras' own GifLoader,
 //! WebPLoader and SvgLoader, which keep rendering those unchanged.
 //! Those three stay as exposed to a pixel bomb of their own kind as before;
-//! ZapFast draws animated GIF/WebP through [`crate::animation`] (already
+//! WhatsVoid draws animated GIF/WebP through [`crate::animation`] (already
 //! bounded), so in practice only still JPEG/PNG reach this path.
 
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
-use std::sync::{Arc, Mutex};
-use std::task::Poll;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use egui::ColorImage;
 use egui::load::{Bytes, BytesPoll, ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint};
@@ -86,7 +84,8 @@ fn limits(bound: Bound) -> image::Limits {
     limits
 }
 
-type CacheEntry = Poll<Result<Arc<ColorImage>, String>>;
+type CacheEntry = Arc<OnceLock<Result<Arc<ColorImage>, String>>>;
+type Decode = Box<dyn FnOnce() + Send>;
 
 /// Installs egui_extras' loaders, then the bounded loader on top of them.
 ///
@@ -100,41 +99,68 @@ pub fn install(ctx: &egui::Context) {
 
 #[derive(Default)]
 struct BoundedImageLoader {
-    cache: Arc<Mutex<HashMap<String, CacheEntry>>>,
+    cache: Mutex<HashMap<String, CacheEntry>>,
+    workers: OnceLock<async_channel::Sender<Decode>>,
 }
 
 impl BoundedImageLoader {
     const ID: &'static str = concat!(module_path!(), "::BoundedImageLoader");
 
-    fn spawn_decode(&self, ctx: &egui::Context, uri: &str, bound: Bound, bytes: &Bytes) {
-        let uri = uri.to_owned();
-        self.cache
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .insert(uri.clone(), Poll::Pending);
-        let ctx = ctx.clone();
-        let cache = Arc::clone(&self.cache);
-        let bytes = bytes.clone();
-        std::thread::Builder::new()
-            .name(format!("zapfast::bounded_image::load({uri:?})"))
-            .spawn(move || {
-                let result = decode_bounded(&bytes, bound).map(Arc::new);
-                // The draw site may have forgotten the image while it decoded;
-                // only repaint if the entry is still wanted.
-                let repaint = {
-                    let mut cache = cache.lock().unwrap_or_else(|poison| poison.into_inner());
-                    if let Entry::Occupied(mut entry) = cache.entry(uri) {
-                        *entry.get_mut() = Poll::Ready(result);
-                        true
-                    } else {
-                        false
+    fn workers() -> async_channel::Sender<Decode> {
+        let (sender, receiver) = async_channel::bounded::<Decode>(8);
+        for _ in 0..2 {
+            let jobs = receiver.clone();
+            if let Err(error) = std::thread::Builder::new()
+                .name("whatsvoid-image-decode".into())
+                .spawn(move || {
+                    while let Ok(decode) = jobs.recv_blocking() {
+                        decode();
                     }
-                };
-                if repaint {
-                    ctx.request_repaint();
+                })
+            {
+                log::warn!("could not start image decoder: {error}");
+                break;
+            }
+        }
+        sender
+    }
+
+    fn spawn_decode(
+        &self,
+        ctx: &egui::Context,
+        uri: &str,
+        bound: Bound,
+        bytes: Bytes,
+    ) -> ImageLoadResult {
+        let mut cache = self
+            .cache
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if !cache.contains_key(uri) {
+            // A reload owns a new cell even if the old decode is still running.
+            let entry = CacheEntry::default();
+            let pending = Arc::downgrade(&entry);
+            let repaint = ctx.clone();
+            let job = Box::new(move || {
+                if let Some(entry) = pending.upgrade() {
+                    let _ = entry.set(decode_bounded(&bytes, bound).map(Arc::new));
+                    repaint.request_repaint();
                 }
-            })
-            .expect("failed to spawn bounded image decode thread");
+            });
+            match self.workers.get_or_init(Self::workers).try_send(job) {
+                Ok(()) => {
+                    cache.insert(uri.to_owned(), entry);
+                }
+                Err(async_channel::TrySendError::Full(_)) => {
+                    drop(cache);
+                    ctx.request_repaint_after(std::time::Duration::from_millis(16));
+                }
+                Err(async_channel::TrySendError::Closed(_)) => {
+                    return Err(LoadError::Loading("Image decoder unavailable".into()));
+                }
+            }
+        }
+        Ok(ImagePoll::Pending { size: None })
     }
 }
 
@@ -198,10 +224,12 @@ impl ImageLoader for BoundedImageLoader {
             .get(uri)
             .cloned();
         if let Some(entry) = cached {
-            return match entry {
-                Poll::Ready(Ok(image)) => Ok(ImagePoll::Ready { image }),
-                Poll::Ready(Err(err)) => Err(LoadError::Loading(err)),
-                Poll::Pending => Ok(ImagePoll::Pending { size: None }),
+            return match entry.get() {
+                Some(Ok(image)) => Ok(ImagePoll::Ready {
+                    image: image.clone(),
+                }),
+                Some(Err(err)) => Err(LoadError::Loading(err.clone())),
+                None => Ok(ImagePoll::Pending { size: None }),
             };
         }
 
@@ -211,8 +239,7 @@ impl ImageLoader for BoundedImageLoader {
                     return Err(LoadError::NotSupported);
                 }
                 let texture_side = ctx.input(|input| input.max_texture_side);
-                self.spawn_decode(ctx, uri, bound_for(uri, texture_side), &bytes);
-                Ok(ImagePoll::Pending { size: None })
+                self.spawn_decode(ctx, uri, bound_for(uri, texture_side), bytes)
             }
             Ok(BytesPoll::Pending { size }) => Ok(ImagePoll::Pending { size }),
             Err(err) => Err(err),
@@ -238,10 +265,10 @@ impl ImageLoader for BoundedImageLoader {
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
             .values()
-            .map(|entry| match entry {
-                Poll::Ready(Ok(image)) => image.pixels.len() * std::mem::size_of::<egui::Color32>(),
-                Poll::Ready(Err(err)) => err.len(),
-                Poll::Pending => 0,
+            .map(|entry| match entry.get() {
+                Some(Ok(image)) => image.pixels.len() * std::mem::size_of::<egui::Color32>(),
+                Some(Err(err)) => err.len(),
+                None => 0,
             })
             .sum()
     }
@@ -251,7 +278,7 @@ impl ImageLoader for BoundedImageLoader {
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
             .values()
-            .any(Poll::is_pending)
+            .any(|entry| entry.get().is_none())
     }
 }
 
@@ -299,6 +326,51 @@ mod tests {
                 other => return other,
             }
         }
+    }
+
+    #[test]
+    fn a_forgotten_decode_cannot_replace_a_new_image_at_the_same_uri() {
+        let loader = BoundedImageLoader::default();
+        let uri = "bytes://changed";
+        let (sender, jobs) = async_channel::bounded(1);
+        assert!(loader.workers.set(sender).is_ok());
+        let ctx = egui::Context::default();
+        let request =
+            |side| loader.spawn_decode(&ctx, uri, THUMBNAIL, encode_png(side, side).into());
+        request(4).unwrap();
+        let old = jobs.try_recv().unwrap();
+        // Keep the cell alive as an in-flight worker would.
+        let in_flight = loader.cache.lock().unwrap()[uri].clone();
+        loader.forget(uri);
+        request(8).unwrap();
+        jobs.try_recv().unwrap()();
+        old();
+        assert!(in_flight.get().is_some());
+        assert!(
+            matches!(resolve(&loader, &ctx, uri), Ok(ImagePoll::Ready { image }) if image.size == [8, 8])
+        );
+    }
+
+    #[test]
+    fn a_full_queue_retries_and_a_closed_queue_reports_failure() {
+        let loader = BoundedImageLoader::default();
+        let (sender, jobs) = async_channel::bounded::<Decode>(1);
+        assert!(sender.try_send(Box::new(|| {})).is_ok());
+        assert!(loader.workers.set(sender).is_ok());
+        let ctx = egui::Context::default();
+        let uri = "bytes://waiting";
+        ctx.include_bytes(uri.to_owned(), encode_png(8, 8));
+        let load = || loader.load(&ctx, uri, SizeHint::default());
+        assert!(matches!(load(), Ok(ImagePoll::Pending { .. })));
+        assert!(!loader.has_pending());
+        jobs.try_recv().unwrap()();
+        assert!(matches!(load(), Ok(ImagePoll::Pending { .. })));
+        assert!(loader.has_pending());
+        jobs.try_recv().unwrap()();
+        assert!(matches!(load(), Ok(ImagePoll::Ready { .. })));
+        loader.forget(uri);
+        drop(jobs);
+        assert!(matches!(load(), Err(LoadError::Loading(_))));
     }
 
     #[test]

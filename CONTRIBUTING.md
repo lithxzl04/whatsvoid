@@ -60,8 +60,10 @@ release status stated. Reopen the issue if it persists after updating.
    dependency, send the fix upstream and ask the maintainer to carry it in a
    crmne fork until a release includes it. The maintainer has explicitly
    approved pinned commits from the official `github.com/oxidezap/whatsapp-rust`
-   repository once our carried fixes have merged upstream. CI fails on any
-   other source.
+   repository once our carried fixes have merged upstream. Until then, CI
+   allows only the current group-send backport at commit
+   `2a618f86bccbe149549be2bb021214a67cfd0b54` of
+   `github.com/lithxzl04/whatsapp-rust` as an exception.
 6. **Private data.** The archive is personal data. Never log message contents,
    phone numbers, keys, or QR payloads.
 

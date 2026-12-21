@@ -625,6 +625,31 @@ pub const BUILT_IN_GIPHY_KEY: Option<&str> = match option_env!("WHATSVOID_GIPHY_
     _ => option_env!("FASTSAPP_GIPHY_KEY"),
 };
 
+fn load_settings<T: serde::de::DeserializeOwned + Default>(path: &Path) -> std::io::Result<T> {
+    use std::io::Write;
+
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
+        Err(error) => return Err(error),
+    };
+    if let Ok(settings) = serde_json::from_slice(&bytes) {
+        return Ok(settings);
+    }
+    // A later window resize may save defaults over the only copy.
+    let mut backup = tempfile::Builder::new()
+        .prefix("settings.json.invalid-")
+        .tempfile_in(path.parent().unwrap_or(Path::new(".")))?;
+    backup.write_all(&bytes)?;
+    backup.as_file().sync_all()?;
+    let (_, saved) = backup.keep().map_err(|error| error.error)?;
+    log::warn!(
+        "Invalid settings preserved at {}, using defaults",
+        saved.display()
+    );
+    Ok(T::default())
+}
+
 impl Settings {
     pub fn wallpaper_color_for(&self, dark: bool) -> WallpaperColor {
         if dark {
@@ -682,31 +707,17 @@ impl Settings {
         self.window_maximized = geometry.maximized;
     }
 
-    pub fn load(path: &Path) -> Self {
-        match std::fs::read_to_string(path) {
-            Ok(contents) => match serde_json::from_str::<Self>(&contents) {
-                Ok(mut settings) => {
-                    settings.migrate();
-                    settings.fold_legacy_media_pause();
-                    if let Some(code) = settings.chat_lock_code.take() {
-                        settings.set_chat_lock_code(Some(&code));
-                        if let Err(error) = settings.save(path) {
-                            log::warn!("could not replace the legacy locked-chat code: {error}");
-                        }
-                    }
-                    settings
-                }
-                Err(_error) => {
-                    log::warn!("settings file is unreadable, using defaults");
-                    Self::default()
-                }
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::default(),
-            Err(error) => {
-                log::warn!("could not read settings: {error}");
-                Self::default()
+    pub fn load(path: &Path) -> std::io::Result<Self> {
+        let mut settings: Self = load_settings(path)?;
+        settings.migrate();
+        settings.fold_legacy_media_pause();
+        if let Some(code) = settings.chat_lock_code.take() {
+            settings.set_chat_lock_code(Some(&code));
+            if let Err(error) = settings.save(path) {
+                log::warn!("could not replace the legacy locked-chat code: {error}");
             }
         }
+        Ok(settings)
     }
 
     /// Replaces the settings file whole, never leaving it half written.
@@ -882,14 +893,8 @@ impl AccountSettings {
         }
     }
 
-    pub fn load(path: &Path) -> Self {
-        match std::fs::read_to_string(path) {
-            Ok(contents) => serde_json::from_str(&contents).unwrap_or_else(|error| {
-                log::warn!("account settings are unreadable, using the defaults: {error}");
-                Self::default()
-            }),
-            Err(_) => Self::default(),
-        }
+    pub fn load(path: &Path) -> std::io::Result<Self> {
+        load_settings(path)
     }
 
     /// Replaces the file whole, waiting for the disk: only before the
@@ -932,27 +937,30 @@ impl AccountRoster {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::default(),
             Err(error) => return Err(error),
         };
-        roster.sanitize();
+        roster.sanitize()?;
         Ok(roster)
     }
 
     /// Drops ids that cannot be folder names, so a hand-edited file cannot
     /// point state or a later delete at an arbitrary path. Keeps the first
     /// spelling of a repeated id so two workers never share one archive.
-    pub fn sanitize(&mut self) {
+    pub fn sanitize(&mut self) -> std::io::Result<()> {
         let mut seen = HashSet::new();
         self.order
             .retain(|id| crate::model::AccountId::is_safe(id) && seen.insert(id.clone()));
         if !self.order.iter().any(|id| id == &self.active) {
             self.active = self.order.first().cloned().unwrap_or_else(|| "1".into());
         }
-        let highest = self
-            .order
-            .iter()
-            .filter_map(|id| id.parse::<u32>().ok())
-            .max()
-            .unwrap_or(1);
-        self.next_id = self.next_id.max(highest + 1).max(2);
+        self.next_id = self.next_id.max(2);
+        for id in &self.order {
+            let next = id
+                .parse::<u32>()
+                .ok()
+                .and_then(|n| n.checked_add(1))
+                .ok_or_else(|| std::io::Error::other("Account ID out of range in accounts.json"))?;
+            self.next_id = self.next_id.max(next);
+        }
+        Ok(())
     }
 
     /// Hands the file to `files`, which replaces it off this thread.
@@ -962,12 +970,12 @@ impl AccountRoster {
         Ok(())
     }
 
-    pub fn allocate(&mut self) -> crate::model::AccountId {
+    pub fn allocate(&mut self) -> Option<crate::model::AccountId> {
         let id = crate::model::AccountId(self.next_id.to_string());
-        self.next_id += 1;
+        self.next_id = self.next_id.checked_add(1)?;
         self.order.push(id.0.clone());
         self.active = id.0.clone();
-        id
+        Some(id)
     }
 }
 
@@ -982,11 +990,14 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let missing_path = dir.path().join("missing-settings.json");
-        assert_eq!(Settings::load(&missing_path).theme, ThemeChoice::System);
+        assert_eq!(
+            Settings::load(&missing_path).unwrap().theme,
+            ThemeChoice::System
+        );
 
         let path = dir.path().join("settings.json");
         std::fs::write(&path, "{}").unwrap();
-        assert_eq!(Settings::load(&path).theme, ThemeChoice::System);
+        assert_eq!(Settings::load(&path).unwrap().theme, ThemeChoice::System);
     }
 
     #[test]
@@ -1005,7 +1016,7 @@ mod tests {
                 ..Settings::default()
             };
             settings.save(&path).unwrap();
-            assert_eq!(Settings::load(&path).theme, theme);
+            assert_eq!(Settings::load(&path).unwrap().theme, theme);
         }
     }
 
@@ -1056,7 +1067,7 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(written["theme"], "system");
         assert_eq!(written["messages_theme"], true);
-        assert_eq!(Settings::load(&path).theme, ThemeChoice::Messages);
+        assert_eq!(Settings::load(&path).unwrap().theme, ThemeChoice::Messages);
         // Follow system stays Follow system, without the mark.
         let system = Settings {
             theme: ThemeChoice::System,
@@ -1068,7 +1079,7 @@ mod tests {
                 .unwrap()
                 .contains("messages_theme")
         );
-        assert_eq!(Settings::load(&path).theme, ThemeChoice::System);
+        assert_eq!(Settings::load(&path).unwrap().theme, ThemeChoice::System);
         // Files written by development builds before this still load.
         let parsed: Settings = serde_json::from_str(r#"{"theme":"messages"}"#).expect("parses");
         assert_eq!(parsed.theme, ThemeChoice::Messages);
@@ -1149,7 +1160,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         remembered.save(&path).unwrap();
-        let loaded = Settings::load(&path);
+        let loaded = Settings::load(&path).unwrap();
         assert_eq!(loaded, remembered);
         assert_eq!(loaded.window_geometry(), geometry);
 
@@ -1165,7 +1176,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         std::fs::write(&path, contents).unwrap();
-        let settings = Settings::load(&path);
+        let settings = Settings::load(&path).unwrap();
         settings.save(&path).unwrap();
         let stored = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         (settings, stored)
@@ -1244,7 +1255,7 @@ mod tests {
             ..Settings::default()
         };
         settings.save(&path).expect("saves");
-        assert_eq!(Settings::load(&path), settings);
+        assert_eq!(Settings::load(&path).unwrap(), settings);
         assert!(
             std::fs::read_to_string(&path)
                 .expect("reads")
@@ -1275,7 +1286,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         std::fs::write(&path, r#"{"chat_lock_code":"1234"}"#).unwrap();
-        let settings = Settings::load(&path);
+        let settings = Settings::load(&path).unwrap();
         assert!(settings.verifies_chat_lock_code("1234"));
         // The random hex verifier may contain "1234" by chance, so check
         // fields rather than searching the file for the digits.
@@ -1344,13 +1355,13 @@ mod tests {
         let account_path = dir.path().join("accounts").join("2").join("settings.json");
         account.save_to(&files, &account_path).unwrap();
         let mut roster = AccountRoster::default();
-        roster.allocate();
+        roster.allocate().unwrap();
         let roster_path = dir.path().join("accounts.json");
         roster.save_to(&files, &roster_path).unwrap();
 
         assert!(files.flush(std::time::Duration::from_secs(10)));
-        assert_eq!(Settings::load(&settings_path), settings);
-        assert_eq!(AccountSettings::load(&account_path), account);
+        assert_eq!(Settings::load(&settings_path).unwrap(), settings);
+        assert_eq!(AccountSettings::load(&account_path).unwrap(), account);
         assert_eq!(AccountRoster::load(&roster_path).unwrap(), roster);
     }
 
@@ -1389,9 +1400,9 @@ mod tests {
             ..Settings::default()
         };
         chosen.save(&path).unwrap();
-        assert_eq!(Settings::load(&path), chosen);
+        assert_eq!(Settings::load(&path).unwrap(), chosen);
         assert_eq!(
-            Settings::load(&path),
+            Settings::load(&path).unwrap(),
             chosen,
             "loading again changes nothing"
         );
@@ -1417,7 +1428,7 @@ mod tests {
             active: "../etc".into(),
             order: vec!["1".into(), "..".into(), "/tmp".into()],
         };
-        roster.sanitize();
+        roster.sanitize().unwrap();
         assert_eq!(roster.order, ["1".to_string()]);
         assert_eq!(roster.active, "1");
         assert!(roster.next_id > 1);
@@ -1430,7 +1441,7 @@ mod tests {
             active: "1".into(),
             order: vec!["1".into(), "1".into(), "2".into()],
         };
-        roster.sanitize();
+        roster.sanitize().unwrap();
         assert_eq!(roster.order, ["1".to_string(), "2".to_string()]);
     }
 
@@ -1444,10 +1455,49 @@ mod tests {
     }
 
     #[test]
+    fn an_exhausted_roster_never_wraps_or_allocates_twice() {
+        let mut roster = AccountRoster {
+            next_id: u32::MAX,
+            ..AccountRoster::default()
+        };
+        let before = roster.clone();
+        assert!(roster.allocate().is_none());
+        assert_eq!(roster, before);
+        for id in ["4294967295", "4294967296"] {
+            roster.order = vec![id.into()];
+            assert!(roster.sanitize().is_err());
+        }
+    }
+
+    #[test]
+    fn malformed_settings_survive_later_saves() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        assert!(Settings::load(dir.path()).is_err());
+        assert!(AccountSettings::load(dir.path()).is_err());
+        let path = dir.path().join("settings.json");
+        for (account, bytes) in [(false, b"{".as_slice()), (true, b"\xff")] {
+            std::fs::write(&path, bytes).unwrap();
+            if account {
+                AccountSettings::load(&path).unwrap().save(&path).unwrap();
+            } else {
+                Settings::load(&path).unwrap().save(&path).unwrap();
+            }
+            assert!(std::fs::read_dir(dir.path()).unwrap().any(|entry| {
+                let file = entry.unwrap();
+                file.path() != path
+                    && file.metadata().unwrap().permissions().mode() & 0o077 == 0
+                    && std::fs::read(file.path()).unwrap() == bytes
+            }));
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+    }
+
+    #[test]
     fn allocating_an_account_advances_the_roster() {
         let mut roster = AccountRoster::default();
         assert_eq!(roster.order, ["1".to_string()]);
-        let second = roster.allocate();
+        let second = roster.allocate().unwrap();
         assert_eq!(second.as_str(), "2");
         assert_eq!(roster.next_id, 3);
         assert_eq!(roster.active, "2");

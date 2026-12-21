@@ -106,6 +106,12 @@ Changes on the Settings page are saved to `settings.json` immediately. The
 search field at the top (`Ctrl+F`) finds a setting by its
 name or description, in the interface language or in English.
 
+If the app or a linked number has an invalid `settings.json`, WhatsVoid saves
+a private copy named `settings.json.invalid-…` beside it before using defaults.
+If reading the file or saving the copy fails, startup stops. To recover your
+settings, quit WhatsVoid, correct the saved copy and put it back as
+`settings.json`. Keep these copies private because they can contain credentials.
+
 **Appearance**
 
 - **Theme**: dark, light, follow the system, Messages, or a local JSON

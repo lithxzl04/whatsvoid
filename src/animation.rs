@@ -14,8 +14,9 @@ use std::time::{Duration, Instant};
 
 use egui::{ColorImage, TextureHandle, TextureOptions};
 
-/// Maximum frame width uploaded to the GPU.
+/// Keep normal portrait clips at full playback width, while limiting tall canvases.
 const MAX_WIDTH: u32 = 320;
+const MAX_HEIGHT: u32 = 640;
 /// Maximum frames kept per animation.
 const MAX_FRAMES: usize = 150;
 /// Time an unseen animation remains decoded.
@@ -29,8 +30,9 @@ const MAX_IMAGE_SIDE: u32 = 4096;
 /// Encoded sources and each image decoder use at most this allocation allowance.
 const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Global texture-frame budget. Least-recently-used animations are removed first.
+/// Per-cache limits on texture count and RGBA storage.
 const MAX_RESIDENT_FRAMES: usize = 450;
+const MAX_RESIDENT_BYTES: usize = 128 * 1024 * 1024;
 
 static DECODING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -531,15 +533,15 @@ fn decode_still(path: &Path) -> Option<Decoded> {
 
 /// Decodes animated GIF with the `image` crate.
 fn decode_image(path: &Path, extension: &str, limit: usize) -> Option<Decoded> {
-    use image::AnimationDecoder;
+    use image::{AnimationDecoder, ImageDecoder};
     if extension != "gif" {
         return decode_webp(path, limit);
     }
     let file = std::fs::File::open(path).ok()?;
     let reader = std::io::BufReader::new(file);
-    let frames = image::codecs::gif::GifDecoder::new(reader)
-        .ok()?
-        .into_frames();
+    let mut decoder = image::codecs::gif::GifDecoder::new(reader).ok()?;
+    decoder.set_limits(image_limits()).ok()?;
+    let frames = decoder.into_frames();
     let mut decoded = Vec::new();
     for frame in frames.take(limit) {
         let frame = frame.ok()?;
@@ -587,22 +589,36 @@ fn decode_webp(path: &Path, limit: usize) -> Option<Decoded> {
     Some(Decoded { frames: decoded })
 }
 
-fn to_color_image(image: &image::RgbaImage) -> ColorImage {
-    let image = if image.width() > MAX_WIDTH {
-        let height = (image.height() * MAX_WIDTH / image.width()).max(1);
-        image::imageops::resize(
-            image,
+fn frame_size(width: u32, height: u32) -> (u32, u32) {
+    if width <= MAX_WIDTH && height <= MAX_HEIGHT {
+        return (width, height);
+    }
+    let width = u64::from(width);
+    let height = u64::from(height);
+    if width * u64::from(MAX_HEIGHT) >= height * u64::from(MAX_WIDTH) {
+        (
             MAX_WIDTH,
-            height,
-            image::imageops::FilterType::Triangle,
+            (height * u64::from(MAX_WIDTH) / width).max(1) as u32,
         )
     } else {
-        image.clone()
+        (
+            (width * u64::from(MAX_HEIGHT) / height).max(1) as u32,
+            MAX_HEIGHT,
+        )
+    }
+}
+
+fn to_color_image(image: &image::RgbaImage) -> ColorImage {
+    let (width, height) = frame_size(image.width(), image.height());
+    let scaled;
+    let image = if (width, height) == image.dimensions() {
+        image
+    } else {
+        scaled =
+            image::imageops::resize(image, width, height, image::imageops::FilterType::Triangle);
+        &scaled
     };
-    ColorImage::from_rgba_unmultiplied(
-        [image.width() as usize, image.height() as usize],
-        image.as_raw(),
-    )
+    ColorImage::from_rgba_unmultiplied([width as usize, height as usize], image.as_raw())
 }
 
 /// Decodes MP4 to scaled RGBA frames with `ffmpeg`.
@@ -771,15 +787,19 @@ pub(crate) fn video_frame(path: &Path, index: usize) -> Option<ColorImage> {
 /// one being drawn and any animation still playing on screen. Paused entries
 /// lose their decoded frames; unseen entries are evicted.
 fn enforce_budget(animations: &mut Animations, path: &Path, now: Instant) {
-    let mut resident: usize = animations
-        .entries
-        .values()
-        .map(|entry| match entry {
-            Entry::Ready(playing) => playing.frames.len(),
-            _ => 0,
-        })
-        .sum();
-    while resident > MAX_RESIDENT_FRAMES {
+    let mut resident = 0;
+    let mut bytes = 0;
+    for entry in animations.entries.values() {
+        if let Entry::Ready(playing) = entry {
+            resident += playing.frames.len();
+            bytes += playing
+                .frames
+                .iter()
+                .map(|(texture, _)| texture.byte_size())
+                .sum::<usize>();
+        }
+    }
+    while resident > MAX_RESIDENT_FRAMES || bytes > MAX_RESIDENT_BYTES {
         let victim = animations
             .entries
             .iter()
@@ -801,20 +821,18 @@ fn enforce_budget(animations: &mut Animations, path: &Path, now: Instant) {
         let Some(victim) = victim else {
             break;
         };
-        match animations.entries.get_mut(&victim) {
-            Some(Entry::Ready(playing)) if !playing.animating && playing.frames.len() > 1 => {
-                resident -= playing.frames.len() - 1;
+        if let Some(Entry::Ready(playing)) = animations.entries.get_mut(&victim) {
+            let keep = usize::from(!playing.animating && playing.frames.len() > 1);
+            for (texture, _) in playing.frames.drain(keep..) {
+                resident -= 1;
+                bytes -= texture.byte_size();
+            }
+            if keep == 0 {
+                animations.entries.remove(&victim);
+            } else {
                 playing.total = playing.frames[0].1;
-                playing.frames.truncate(1);
                 playing.complete = false;
                 playing.upgrading = false;
-            }
-            Some(Entry::Ready(playing)) => {
-                resident -= playing.frames.len();
-                animations.entries.remove(&victim);
-            }
-            _ => {
-                animations.entries.remove(&victim);
             }
         }
     }
@@ -831,19 +849,7 @@ fn frame_of(yuv: &openh264::decoder::DecodedYUV<'_>) -> Option<ColorImage> {
     let mut rgba = vec![0u8; width * height * 4];
     yuv.write_rgba8(&mut rgba);
     let image = image::RgbaImage::from_raw(width as u32, height as u32, rgba)?;
-    let out_width = (width as u32).min(MAX_WIDTH);
-    let out_height = ((height as u64 * out_width as u64 / width as u64) as u32).max(1);
-    let scaled = if out_width == width as u32 {
-        image
-    } else {
-        image::imageops::resize(
-            &image,
-            out_width,
-            out_height,
-            image::imageops::FilterType::Triangle,
-        )
-    };
-    Some(to_color_image(&scaled))
+    Some(to_color_image(&image))
 }
 
 /// Media time an MP4's edit list starts showing from, in track time units.
@@ -908,9 +914,9 @@ fn decode_with_ffmpeg(path: &Path, limit: usize) -> Option<Decoded> {
     if width == 0 || height == 0 {
         return None;
     }
-    let out_width = width.min(MAX_WIDTH);
-    // Use even dimensions and preserve aspect ratio.
-    let out_height = ((height as u64 * out_width as u64 / width as u64) as u32).max(2) & !1;
+    let (width, height) = frame_size(width, height);
+    let out_width = width.max(2) & !1;
+    let out_height = height.max(2) & !1;
     let fps = 15u32;
     let mut child = Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
@@ -1007,9 +1013,8 @@ mod tests {
         assert_eq!(decode(&path, 1).unwrap().frames[0].0.size, [64, 48]);
     }
 
-    /// Tall animated posters stay bounded while playback retains its previous resolution.
     #[test]
-    fn animated_webp_posters_bound_both_sides_without_shrinking_playback() {
+    fn animated_webp_bounds_both_sides_for_posters_and_playback() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("tall.webp");
         let mut encoder = webp_animation::Encoder::new((320, 4096)).unwrap();
@@ -1025,7 +1030,7 @@ mod tests {
         assert!((size[0] as f32 / size[1] as f32 - 320.0 / 4096.0).abs() < 0.005);
         let playback = decode(&path, MAX_FRAMES).unwrap();
         assert_eq!(playback.frames.len(), 2);
-        assert_eq!(playback.frames[0].0.size, [320, 4096]);
+        assert_eq!(playback.frames[0].0.size, [50, 640]);
         assert_eq!(poster.frames[0].1, playback.frames[0].1);
     }
 
@@ -1695,6 +1700,43 @@ mod tests {
         assert!(
             !animations.entries.contains_key(&stale),
             "an unseen animation must be evicted once it misses a sweep"
+        );
+    }
+
+    #[test]
+    fn portrait_frames_fit_and_large_textures_reach_the_byte_budget_first() {
+        assert_eq!(frame_size(720, 1280), (320, 568));
+        let ctx = egui::Context::default();
+        let texture = ctx.load_texture(
+            "frame",
+            ColorImage::filled([320, 320], egui::Color32::WHITE),
+            TextureOptions::LINEAR,
+        );
+        let count = MAX_RESIDENT_BYTES / texture.byte_size() / 3 + 1;
+        assert!(count <= MAX_FRAMES && 3 * count < MAX_RESIDENT_FRAMES);
+        let mut animations = Animations::default();
+        let now = Instant::now();
+        for name in ["old", "recent", "current"] {
+            animations.entries.insert(
+                PathBuf::from(name),
+                Entry::Ready(Playing {
+                    frames: vec![(texture.clone(), Duration::from_millis(50)); count],
+                    total: Duration::from_secs(5),
+                    started: now,
+                    last_drawn: now,
+                    animating: false,
+                    played_in: 0,
+                    complete: true,
+                    upgrading: false,
+                }),
+            );
+        }
+        enforce_budget(&mut animations, Path::new("current"), now);
+        assert!(
+            animations
+                .entries
+                .values()
+                .any(|entry| matches!(entry, Entry::Ready(playing) if playing.frames.len() == 1))
         );
     }
 

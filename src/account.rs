@@ -313,8 +313,8 @@ impl Account {
         let dirs = app_dirs.account(&id);
         dirs.ensure()?;
         let path = dirs.settings_file();
-        let mut settings = if path.exists() {
-            AccountSettings::load(&path)
+        let mut settings = if path.try_exists()? {
+            AccountSettings::load(&path)?
         } else if id.as_str() == "1" {
             // Only `App::new` spawns account 1 (an added account is numbered
             // 2 or higher), before the window's thread is marked, so this

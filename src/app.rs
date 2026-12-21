@@ -464,6 +464,8 @@ pub struct App {
     last_settings_save: Instant,
     pub roster: AccountRoster,
     pub accounts: Vec<Account>,
+    removing: HashSet<AccountId>,
+    cleanups: Vec<std::sync::mpsc::Receiver<std::io::Result<()>>>,
     pub active: usize,
     pub adding_account: bool,
     /// The account on screen when "Add account" was chosen, for Cancel.
@@ -1593,6 +1595,8 @@ impl App {
             roster,
             accounts,
             active,
+            removing: HashSet::new(),
+            cleanups: Vec::new(),
             adding_account: false,
             account_before_adding: None,
             account_menu: false,
@@ -2101,7 +2105,10 @@ impl App {
     }
 
     fn add_account(&mut self) {
-        let id = self.roster.allocate();
+        let Some(id) = self.roster.allocate() else {
+            self.toast_error("Could not add an account: no account IDs left".to_owned());
+            return;
+        };
         let account = if self
             .accounts
             .iter()
@@ -2153,10 +2160,13 @@ impl App {
             self.accounts[index].backend.send(Command::Unlink);
             return;
         }
-        self.accounts[index].backend.send(Command::RemoveAccount);
+        if self.removing.insert(id) {
+            self.accounts[index].backend.send(Command::RemoveAccount);
+        }
     }
 
     fn finish_removed(&mut self, index: usize) {
+        self.removing.remove(&self.accounts[index].id);
         if self.accounts.len() <= 1 {
             // Another removal got there first. Keep this one listed and
             // linkable instead of leaving the window on a stopped backend.
@@ -2168,26 +2178,10 @@ impl App {
             self.park_composer();
             self.clear_account_ui();
         }
-        self.accounts[index].backend.shutdown();
         // The backend ends its call on the way out; the surface goes with it.
         let removed = self.accounts[index].id.clone();
         self.forget_call_of(&removed);
-        let dirs = self.accounts[index].dirs.clone();
-        // The key outlives the archive only by mistake: forget it once the
-        // archive is gone, never before.
-        let key = crate::archive::archive_key_identity(&dirs.archive_db()).ok();
-        let state_error = std::fs::remove_dir_all(&dirs.state).err();
-        let cache_error = std::fs::remove_dir_all(&dirs.cache)
-            .err()
-            .filter(|error| error.kind() != std::io::ErrorKind::NotFound);
-        if let Some(identity) = key
-            && !dirs.archive_db().exists()
-            && cfg!(not(test))
-            && let Err(error) = crate::archive::forget_archive_key(&identity)
-        {
-            log::warn!("could not delete a removed account's archive key: {error:#}");
-        }
-        self.accounts.remove(index);
+        let account = self.accounts.remove(index);
         if index < self.active {
             self.active -= 1;
         } else if self.active >= self.accounts.len() {
@@ -2202,11 +2196,54 @@ impl App {
         }
         self.save_roster();
         self.report_presence();
-        if let Some(error) = state_error.or(cache_error) {
-            let message =
-                crate::i18n::gettext(self.locale, "Could not delete the removed account's files");
-            self.toast_error(format!("{message}: {error}"));
+        let (send, done) = std::sync::mpsc::channel();
+        let (start, work) = std::sync::mpsc::channel();
+        let waker = self.waker.clone();
+        let _worker = std::thread::Builder::new()
+            .name("whatsvoid-remove-account".into())
+            .spawn(move || {
+                if let Ok((backend, dirs)) = work.recv() {
+                    let _ = send.send(Self::delete_account_files(backend, dirs));
+                    waker.wake();
+                }
+            });
+        // If thread creation failed, the dropped receiver gives us the work back.
+        match start.send((account.backend, account.dirs)) {
+            Ok(()) => self.cleanups.push(done),
+            Err(std::sync::mpsc::SendError((backend, dirs))) => {
+                if let Err(error) = Self::delete_account_files(backend, dirs) {
+                    self.cleanup_error(error);
+                }
+            }
         }
+    }
+
+    fn delete_account_files(
+        mut backend: Backend,
+        dirs: crate::paths::AccountDirs,
+    ) -> std::io::Result<()> {
+        backend.shutdown();
+        // The key outlives the archive only by mistake: forget it once the
+        // archive is gone, never before.
+        let key = crate::archive::archive_key_identity(&dirs.archive_db()).ok();
+        let state_error = std::fs::remove_dir_all(&dirs.state).err();
+        let cache_error = std::fs::remove_dir_all(&dirs.cache)
+            .err()
+            .filter(|error| error.kind() != std::io::ErrorKind::NotFound);
+        if let Some(identity) = key
+            && matches!(dirs.archive_db().try_exists(), Ok(false))
+            && cfg!(not(test))
+            && let Err(error) = crate::archive::forget_archive_key(&identity)
+        {
+            log::warn!("could not delete a removed account's archive key: {error:#}");
+        }
+        state_error.or(cache_error).map_or(Ok(()), Err)
+    }
+
+    fn cleanup_error(&mut self, error: std::io::Error) {
+        let message =
+            crate::i18n::gettext(self.locale, "Could not delete the removed account's files");
+        self.toast_error(format!("{message}: {error}"));
     }
 
     /// Updates the linked app while no window exists.
@@ -3712,6 +3749,17 @@ impl App {
     }
 
     fn handle_events(&mut self) {
+        for index in (0..self.cleanups.len()).rev() {
+            let result = match self.cleanups[index].try_recv() {
+                Ok(result) => result,
+                Err(std::sync::mpsc::TryRecvError::Empty) => continue,
+                Err(error) => Err(std::io::Error::other(error)),
+            };
+            self.cleanups.swap_remove(index);
+            if let Err(error) = result {
+                self.cleanup_error(error);
+            }
+        }
         let mut removed = Vec::new();
         let mut deferred = Vec::new();
         let real_active = self.active;
@@ -3727,7 +3775,7 @@ impl App {
             for event in events {
                 if matches!(event, Event::AccountRemoved) {
                     removed.push(index);
-                    continue;
+                    break;
                 }
                 self.events_hidden = !live;
                 self.apply_backend_event(event, live);
@@ -12506,6 +12554,11 @@ impl App {
         for account in &mut self.accounts {
             account.backend.wait_for_shutdown(deadline);
         }
+        for cleanup in self.cleanups.drain(..) {
+            if !matches!(cleanup.recv(), Ok(Ok(()))) {
+                log::warn!("could not delete a removed account's files at shutdown");
+            }
+        }
         self.files.flush(fastframe_file::FLUSH_TIMEOUT);
     }
 
@@ -15932,6 +15985,38 @@ mod tests {
     }
 
     #[test]
+    fn repeated_removal_never_deletes_the_next_account() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = two_accounts(directory.path());
+        let (backend, mut commands, events) = Backend::recording_with_events();
+        app.accounts[1].backend = backend;
+        let third = Account::detached(
+            &app.dirs,
+            AccountId::parse("3").unwrap(),
+            crate::settings::AccountSettings::default(),
+        )
+        .unwrap()
+        .0;
+        let kept = third.dirs.clone();
+        let removed = app.accounts[1].dirs.clone();
+        app.accounts.push(third);
+        for _ in 0..2 {
+            app.remove_account(AccountId::parse("2").unwrap());
+            events.send(Event::AccountRemoved).unwrap();
+        }
+        assert!(matches!(commands.try_recv(), Ok(Command::RemoveAccount)));
+        assert!(commands.try_recv().is_err());
+        app.handle_events();
+        assert_eq!(app.accounts.len(), 2);
+        assert_eq!(app.accounts[1].id.as_str(), "3");
+        app.shutdown();
+        assert!(!removed.state.exists());
+        assert!(!removed.cache.exists());
+        assert!(kept.state.exists());
+        assert!(kept.cache.exists());
+    }
+
+    #[test]
     fn removing_an_earlier_account_keeps_the_open_one() {
         let directory = tempfile::tempdir().unwrap();
         let dirs = AppDirs::under(directory.path());
@@ -16556,14 +16641,26 @@ mod tests {
             fastframe_power::Ack::default(),
         ));
         app.handle_power();
-        assert!(!Settings::load(&app.dirs.settings_file()).check_for_updates);
+        assert!(
+            !Settings::load(&app.dirs.settings_file())
+                .unwrap()
+                .check_for_updates
+        );
         let account_file = app.account().dirs.settings_file();
-        assert!(crate::settings::AccountSettings::load(&account_file).history_prefetch);
+        assert!(
+            crate::settings::AccountSettings::load(&account_file)
+                .unwrap()
+                .history_prefetch
+        );
 
         app.settings.check_for_updates = true;
         app.mark_settings_dirty();
         app.shutdown();
-        assert!(Settings::load(&app.dirs.settings_file()).check_for_updates);
+        assert!(
+            Settings::load(&app.dirs.settings_file())
+                .unwrap()
+                .check_for_updates
+        );
     }
 
     /// The window's geometry is remembered in the logic pass, which eframe

@@ -320,7 +320,8 @@ fn run() -> eframe::Result<()> {
         name: "WhatsVoid".into(),
         icon: Some("whatsvoid".into()),
     });
-    let settings = settings::Settings::load(&dirs.settings_file());
+    let settings = settings::Settings::load(&dirs.settings_file())
+        .map_err(|error| eframe::Error::AppCreation(error.into()))?;
     // The drawn title bar (Linux): GNOME's button layout and icons, read
     // once, and the choice every window is made with.
     fastframe_titlebar::init();

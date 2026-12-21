@@ -68,6 +68,21 @@ librespot-core = { git = "https://github.com/crmne/librespot", rev = "23fc42c" }
             lock = LOCK.format(source=f"git+{url}?rev=abc#abc").replace("librespot-core", "whatsapp-rust")
             self.assertEqual(sources.problems({"Cargo.toml": manifest, "Cargo.lock": lock}), [])
 
+    def test_whatsvoid_backport_requires_the_approved_commit(self):
+        url = "https://github.com/lithxzl04/whatsapp-rust"
+        rev = "2a618f86bccbe149549be2bb021214a67cfd0b54"
+        for repo, pin, commit, expected in (
+            (url, rev, rev, []),
+            (url, rev, "0" * 40, ["Cargo.lock"]),
+            (url, "0" * 40, rev, ["Cargo.lock", "Cargo.toml"]),
+            (url + "-other", rev, rev, ["Cargo.lock", "Cargo.toml"]),
+        ):
+            manifest = f'[dependencies]\nwhatsapp-rust = {{ git = "{repo}", rev = "{pin}" }}\n'
+            lock = LOCK.format(source=f"git+{repo}?rev={pin}#{commit}")
+            self.assertEqual(flagged(sources.problems({"Cargo.toml": manifest, "Cargo.lock": lock})), expected)
+        unpinned = f'[dependencies]\nwhatsapp-rust = {{ git = "{url}" }}\n'
+        self.assertEqual(flagged(sources.problems({"Cargo.toml": unpinned})), ["Cargo.toml"])
+
     def test_whatsapp_exception_does_not_allow_other_sources(self):
         for url in (
             "https://github.com/oxidezap/other-repository",

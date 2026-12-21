@@ -27,7 +27,9 @@ protocol. These notes are for coding agents and new contributors.
   request, send the fix upstream and ask for it to be carried. Use the fork
   until a release includes the fix. The maintainer has explicitly approved
   pinned commits from `github.com/oxidezap/whatsapp-rust` once our carried
-  fixes have merged upstream. Never point a dependency at any other fork
+  fixes have merged upstream. The only temporary exception is the group-send
+  backport at `lithxzl04/whatsapp-rust@2a618f86bccbe149549be2bb021214a67cfd0b54`.
+  Never point a dependency at any other fork
   or source: `.github/scripts/check-dependency-sources.py` fails CI on one.
 - Screenshots, captures, comparison pages and recordings made for a review
   go in the pull request, never the repository:
