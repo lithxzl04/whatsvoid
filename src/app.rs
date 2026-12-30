@@ -464,8 +464,10 @@ pub struct App {
     last_settings_save: Instant,
     pub roster: AccountRoster,
     pub accounts: Vec<Account>,
+    /// Accounts being removed. The saved roster lists each until its files
+    /// are gone, so a removal cut short can be repeated.
     removing: HashSet<AccountId>,
-    cleanups: Vec<std::sync::mpsc::Receiver<std::io::Result<()>>>,
+    cleanups: Vec<std::sync::mpsc::Receiver<std::io::Result<AccountId>>>,
     pub active: usize,
     pub adding_account: bool,
     /// The account on screen when "Add account" was chosen, for Cancel.
@@ -1891,7 +1893,13 @@ impl App {
         self.roster.order = self
             .accounts
             .iter()
-            .map(|account| account.id.0.clone())
+            .map(|account| &account.id)
+            .chain(
+                self.removing
+                    .iter()
+                    .filter(|id| self.accounts.iter().all(|account| account.id != **id)),
+            )
+            .map(|id| id.0.clone())
             .collect();
         if let Err(error) = self.roster.save_to(&self.files, &self.dirs.accounts_file()) {
             log::warn!("could not save accounts.json: {error}");
@@ -2166,10 +2174,10 @@ impl App {
     }
 
     fn finish_removed(&mut self, index: usize) {
-        self.removing.remove(&self.accounts[index].id);
         if self.accounts.len() <= 1 {
             // Another removal got there first. Keep this one listed and
             // linkable instead of leaving the window on a stopped backend.
+            self.removing.remove(&self.accounts[index].id);
             self.accounts[index].backend.send(Command::Unlink);
             return;
         }
@@ -2181,6 +2189,7 @@ impl App {
         // The backend ends its call on the way out; the surface goes with it.
         let removed = self.accounts[index].id.clone();
         self.forget_call_of(&removed);
+        self.removing.insert(removed);
         let account = self.accounts.remove(index);
         if index < self.active {
             self.active -= 1;
@@ -2197,25 +2206,17 @@ impl App {
         self.save_roster();
         self.report_presence();
         let (send, done) = std::sync::mpsc::channel();
-        let (start, work) = std::sync::mpsc::channel();
         let waker = self.waker.clone();
-        let _worker = std::thread::Builder::new()
+        // A thread that cannot start drops `send`, which reads as a failure.
+        std::thread::Builder::new()
             .name("whatsvoid-remove-account".into())
             .spawn(move || {
-                if let Ok((backend, dirs)) = work.recv() {
-                    let _ = send.send(Self::delete_account_files(backend, dirs));
-                    waker.wake();
-                }
-            });
-        // If thread creation failed, the dropped receiver gives us the work back.
-        match start.send((account.backend, account.dirs)) {
-            Ok(()) => self.cleanups.push(done),
-            Err(std::sync::mpsc::SendError((backend, dirs))) => {
-                if let Err(error) = Self::delete_account_files(backend, dirs) {
-                    self.cleanup_error(error);
-                }
-            }
-        }
+                let deleted = Self::delete_account_files(account.backend, account.dirs);
+                let _ = send.send(deleted.map(|()| account.id));
+                waker.wake();
+            })
+            .ok();
+        self.cleanups.push(done);
     }
 
     fn delete_account_files(
@@ -2240,10 +2241,41 @@ impl App {
         state_error.or(cache_error).map_or(Ok(()), Err)
     }
 
-    fn cleanup_error(&mut self, error: std::io::Error) {
-        let message =
-            crate::i18n::gettext(self.locale, "Could not delete the removed account's files");
-        self.toast_error(format!("{message}: {error}"));
+    /// Drops a removed account from the saved roster once its files are gone.
+    /// After a failure it stays there, so the next start lists it again.
+    fn finish_cleanup(&mut self, deleted: std::io::Result<AccountId>) {
+        match deleted {
+            Ok(id) => {
+                self.removing.remove(&id);
+                self.save_roster();
+            }
+            Err(error) => {
+                let message = crate::i18n::gettext(
+                    self.locale,
+                    "Could not delete the removed account's files",
+                );
+                self.toast_error(format!("{message}: {error}"));
+            }
+        }
+    }
+
+    /// Waits for running deletions until `deadline`: like the accounts'
+    /// runtimes, they must not hold quitting up for good.
+    fn wait_for_cleanups(&mut self, deadline: Instant) {
+        for cleanup in std::mem::take(&mut self.cleanups) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match cleanup
+                .recv_timeout(left)
+                .map_err(std::io::Error::other)
+                .flatten()
+            {
+                Ok(id) => self.finish_cleanup(Ok(id)),
+                Err(error) => log::warn!(
+                    "a removed account's files were not deleted before quitting, \
+                     so it stays listed: {error}"
+                ),
+            }
+        }
     }
 
     /// Updates the linked app while no window exists.
@@ -3756,9 +3788,7 @@ impl App {
                 Err(error) => Err(std::io::Error::other(error)),
             };
             self.cleanups.swap_remove(index);
-            if let Err(error) = result {
-                self.cleanup_error(error);
-            }
+            self.finish_cleanup(result);
         }
         let mut removed = Vec::new();
         let mut deferred = Vec::new();
@@ -12554,11 +12584,7 @@ impl App {
         for account in &mut self.accounts {
             account.backend.wait_for_shutdown(deadline);
         }
-        for cleanup in self.cleanups.drain(..) {
-            if !matches!(cleanup.recv(), Ok(Ok(()))) {
-                log::warn!("could not delete a removed account's files at shutdown");
-            }
-        }
+        self.wait_for_cleanups(deadline);
         self.files.flush(fastframe_file::FLUSH_TIMEOUT);
     }
 
@@ -16014,6 +16040,42 @@ mod tests {
         assert!(!removed.cache.exists());
         assert!(kept.state.exists());
         assert!(kept.cache.exists());
+    }
+
+    /// Killed or refused before the files are gone, the removal must be
+    /// possible again: the saved roster is all that still names the account.
+    #[test]
+    fn a_removed_account_stays_in_the_saved_roster_until_its_files_are_gone() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = two_accounts(directory.path());
+        let saved = |app: &App| {
+            assert!(app.files.flush(Duration::from_secs(10)));
+            AccountRoster::load(&app.dirs.accounts_file())
+                .unwrap()
+                .order
+        };
+        app.finish_removed(1);
+        assert_eq!(app.accounts.len(), 1);
+        assert_eq!(saved(&app), ["1", "2"]);
+
+        app.finish_cleanup(Err(std::io::Error::other("busy")));
+        app.save_roster();
+        assert_eq!(saved(&app), ["1", "2"], "a failed deletion stays listed");
+
+        app.wait_for_cleanups(Instant::now() + Duration::from_secs(60));
+        assert_eq!(saved(&app), ["1"]);
+    }
+
+    #[test]
+    fn a_stuck_deletion_does_not_hold_up_quitting() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = two_accounts(directory.path());
+        let (_stuck, done) = std::sync::mpsc::channel();
+        app.cleanups.push(done);
+        let started = Instant::now();
+        app.wait_for_cleanups(started + Duration::from_millis(50));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(app.cleanups.is_empty());
     }
 
     #[test]

@@ -116,7 +116,8 @@ protocol. These notes are for coding agents and new contributors.
   files beside it stay untouched: only an older build makes them), copies and reads back the archive's
   keyring key before moving it, and moves SQLite side files before their
   database. Removing an account deletes its folders after its backend has
-  stopped, then its keyring entry.
+  stopped, then its keyring entry; `accounts.json` lists it until then, so a
+  removal cut short can be repeated.
 - `src/archive.rs` is the SQLite store of chats, messages, contacts, and
   privacy-id mappings. The phone sends recent history at link time and can
   supply older history on request, but recovery is not guaranteed. Preserve
