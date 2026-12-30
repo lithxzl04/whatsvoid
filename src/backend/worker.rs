@@ -967,6 +967,11 @@ pub async fn run(
                             }
                             break;
                         }
+                        // Nothing runs here to unlink; the window deletes the folders.
+                        Some(Command::RemoveAccount) => {
+                            let _ = events.send(Event::AccountRemoved);
+                            waker.wake();
+                        }
                         Some(Command::Shutdown) | None => return,
                         _ => {}
                     }

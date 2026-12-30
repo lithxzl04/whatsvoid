@@ -112,6 +112,27 @@ mod tests {
         assert!(!dirs.archive_db().exists());
     }
 
+    /// The worker waits for another try while an archive cannot open, and
+    /// must not drop a removal asked for meanwhile.
+    #[test]
+    fn an_account_whose_archive_cannot_open_can_be_removed() {
+        let directory = tempfile::tempdir().unwrap();
+        // A file in the folder's place fails before the keyring is asked.
+        let blocked = directory.path().join("blocked");
+        std::fs::write(&blocked, b"").unwrap();
+        let dirs = crate::paths::AppDirs::under(&blocked).as_account();
+        let mut backend = super::Backend::spawn(dirs, super::Waker::default());
+        backend.take_startup().unwrap().send(()).unwrap();
+        backend.send(super::Command::RemoveAccount);
+        let removed = std::iter::from_fn(|| {
+            let wait = std::time::Duration::from_secs(30);
+            backend.events.recv_timeout(wait).ok()
+        })
+        .any(|event| matches!(event, super::Event::AccountRemoved));
+        backend.shutdown();
+        assert!(removed);
+    }
+
     #[test]
     fn link_logs_redact_pairing_credentials() {
         let qr = "qr-payload-that-links-an-account";
