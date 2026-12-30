@@ -125,6 +125,17 @@ const MARK_MOTION: &str = "UPDATE messages SET content = json_set(content, '$.mo
       AND EXISTS (SELECT 1 FROM motion_clips c
                   WHERE c.chat = ?1 AND c.parent = ?2 AND c.sender = messages.sender)";
 
+const MEDIA_PATHS: &str = "SELECT chat, id, coalesce(json_extract(content, '$.media.path'),
+        json_extract(content, '$.card.image.path')) AS path
+    FROM messages WHERE path IS NOT NULL";
+const MOTION_PATHS: &str = "SELECT chat, id, coalesce(json_extract(content, '$.motion.path'),
+        json_extract(content, '$.audio.path')) AS path
+    FROM messages WHERE path IS NOT NULL";
+const CAROUSEL_MEDIA_PATHS: &str =
+    "SELECT m.chat, m.id, c.key, json_extract(c.value, '$.image.path') AS image_path
+    FROM messages m, json_each(m.content, '$.card.carousel') c
+    WHERE json_extract(m.content, '$.card.carousel') IS NOT NULL AND image_path IS NOT NULL";
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS chats (
     id TEXT PRIMARY KEY,
@@ -167,6 +178,17 @@ CREATE INDEX IF NOT EXISTS messages_stickers ON messages (from_me, timestamp)
     WHERE json_extract(content, '$.kind') = 'sticker';
 CREATE INDEX IF NOT EXISTS messages_calls ON messages (timestamp)
     WHERE json_extract(content, '$.kind') = 'call';
+-- Every start checks that downloaded files still exist. Without these it reads
+-- the whole archive for them. The queries (`MEDIA_PATHS` and the two after it)
+-- must repeat the expressions exactly.
+CREATE INDEX IF NOT EXISTS messages_media_paths ON messages (chat, id,
+    coalesce(json_extract(content, '$.media.path'), json_extract(content, '$.card.image.path')))
+    WHERE coalesce(json_extract(content, '$.media.path'), json_extract(content, '$.card.image.path')) IS NOT NULL;
+CREATE INDEX IF NOT EXISTS messages_motion_paths ON messages (chat, id,
+    coalesce(json_extract(content, '$.motion.path'), json_extract(content, '$.audio.path')))
+    WHERE coalesce(json_extract(content, '$.motion.path'), json_extract(content, '$.audio.path')) IS NOT NULL;
+CREATE INDEX IF NOT EXISTS messages_carousels ON messages (chat, id)
+    WHERE json_extract(content, '$.card.carousel') IS NOT NULL;
 CREATE TABLE IF NOT EXISTS contacts (
     id TEXT PRIMARY KEY,
     full_name TEXT,
@@ -1433,11 +1455,7 @@ impl Archive {
 
     /// Returns all recorded motion clip paths.
     pub fn motion_paths(&self) -> Result<Vec<(String, String, PathBuf)>> {
-        let mut statement = self.connection.prepare(
-            "SELECT chat, id, coalesce(json_extract(content, '$.motion.path'),
-                json_extract(content, '$.audio.path')) AS path
-             FROM messages WHERE path IS NOT NULL",
-        )?;
+        let mut statement = self.connection.prepare(MOTION_PATHS)?;
         let rows = statement.query_map([], |row| {
             Ok((
                 row.get(0)?,
@@ -1450,11 +1468,7 @@ impl Archive {
 
     /// Returns all recorded attachment paths.
     pub fn media_paths(&self) -> Result<Vec<(String, String, std::path::PathBuf)>> {
-        let mut statement = self.connection.prepare(
-            "SELECT chat, id, coalesce(json_extract(content, '$.media.path'),
-                 json_extract(content, '$.card.image.path')) AS path
-             FROM messages WHERE path IS NOT NULL",
-        )?;
+        let mut statement = self.connection.prepare(MEDIA_PATHS)?;
         let rows = statement.query_map([], |row| {
             Ok((
                 row.get(0)?,
@@ -1468,10 +1482,7 @@ impl Archive {
     /// Includes each carousel attachment separately so moves and cache cleanup
     /// never reuse one card's image for another.
     pub fn carousel_media_paths(&self) -> Result<Vec<(String, String, usize, std::path::PathBuf)>> {
-        let mut statement = self.connection.prepare(
-            "SELECT m.chat, m.id, c.key, json_extract(c.value, '$.image.path') AS image_path
-             FROM messages m, json_each(m.content, '$.card.carousel') c WHERE image_path IS NOT NULL",
-        )?;
+        let mut statement = self.connection.prepare(CAROUSEL_MEDIA_PATHS)?;
         let rows = statement.query_map([], |row| {
             Ok((
                 row.get(0)?,
@@ -7049,6 +7060,27 @@ mod media_path_tests {
             .expect("album");
         assert_eq!(fallback.len(), 3);
         assert_eq!(fallback.last().unwrap().id, "p9", "the newest page");
+    }
+
+    /// They run at every start, where a scan reads the whole archive.
+    #[test]
+    fn listing_attachment_paths_uses_the_indexes() {
+        let archive = Archive::in_memory().unwrap();
+        for (query, index) in [
+            (MEDIA_PATHS, "messages_media_paths"),
+            (MOTION_PATHS, "messages_motion_paths"),
+            (CAROUSEL_MEDIA_PATHS, "messages_carousels"),
+        ] {
+            let plan: Vec<String> = archive
+                .connection
+                .prepare(&format!("EXPLAIN QUERY PLAN {query}"))
+                .unwrap()
+                .query_map([], |row| row.get(3))
+                .unwrap()
+                .collect::<Result<_>>()
+                .unwrap();
+            assert!(plan.iter().any(|step| step.contains(index)), "{plan:?}");
+        }
     }
 
     #[test]
