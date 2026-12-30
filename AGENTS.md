@@ -587,8 +587,7 @@ protocol. These notes are for coding agents and new contributors.
   existing archives lose their key), single-instance identity (`whatsvoid:`) and
   legacy port, so the two apps install side by side and neither takes over the
   other's linked device. The only move `src/paths.rs` makes is the
-  single-account layout into `accounts/1/` described above; its
-  earlier-name adoption code survives only in tests.
+  single-account layout into `accounts/1/` described above.
 - The app outlives the window, as in Spotifast: `main` hands the app to
   `fastframe_shell::Shell`, which runs `eframe::run_native` in a loop through
   App's `Resident` impl; closing the window with "keep running"
