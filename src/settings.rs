@@ -626,6 +626,15 @@ pub const BUILT_IN_GIPHY_KEY: Option<&str> = match option_env!("WHATSVOID_GIPHY_
 };
 
 fn load_settings<T: serde::de::DeserializeOwned + Default>(path: &Path) -> std::io::Result<T> {
+    read_settings(path).map_err(|error| {
+        std::io::Error::new(
+            error.kind(),
+            format!("Could not load {}: {error}", path.display()),
+        )
+    })
+}
+
+fn read_settings<T: serde::de::DeserializeOwned + Default>(path: &Path) -> std::io::Result<T> {
     use std::io::Write;
 
     let bytes = match std::fs::read(path) {
@@ -1473,7 +1482,8 @@ mod tests {
     fn malformed_settings_survive_later_saves() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        assert!(Settings::load(dir.path()).is_err());
+        let error = Settings::load(dir.path()).unwrap_err().to_string();
+        assert!(error.contains(&dir.path().display().to_string()), "{error}");
         assert!(AccountSettings::load(dir.path()).is_err());
         let path = dir.path().join("settings.json");
         for (account, bytes) in [(false, b"{".as_slice()), (true, b"\xff")] {

@@ -185,6 +185,12 @@ fn main() -> eframe::Result<()> {
     run()
 }
 
+/// Says in the log why the app stops: a desktop launch shows no terminal.
+fn cannot_start(error: std::io::Error) -> eframe::Error {
+    log::error!("could not start: {error}");
+    eframe::Error::AppCreation(error.into())
+}
+
 fn run() -> eframe::Result<()> {
     // First, before parsing the command line or touching any state: run the
     // update helper when asked (`--apply-update <job>`, then exit), and take
@@ -320,8 +326,7 @@ fn run() -> eframe::Result<()> {
         name: "WhatsVoid".into(),
         icon: Some("whatsvoid".into()),
     });
-    let settings = settings::Settings::load(&dirs.settings_file())
-        .map_err(|error| eframe::Error::AppCreation(error.into()))?;
+    let settings = settings::Settings::load(&dirs.settings_file()).map_err(cannot_start)?;
     // The drawn title bar (Linux): GNOME's button layout and icons, read
     // once, and the choice every window is made with.
     fastframe_titlebar::init();
@@ -337,7 +342,7 @@ fn run() -> eframe::Result<()> {
         app::App::headless(dirs, settings).0
     } else {
         app::App::new(&waker, dirs, settings, app::AppOptions { tray: true })
-            .map_err(|error| eframe::Error::AppCreation(error.into()))?
+            .map_err(cannot_start)?
     };
     if cli.verbose {
         app.update_arguments.push("--verbose".into());
