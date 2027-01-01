@@ -31,6 +31,9 @@ processes.
   mute, camera and a choice of microphone, speaker and camera, and see every
   call, group calls included, in its chat and on the Calls page.
   [Calls](calls.md).
+- **Shows status updates.** View your contacts' updates, reply to them, and
+  post your own text, photo or video to the people you choose.
+  [Status](status.md).
 - **Plays media in the chat.** Voice messages, videos, round video messages,
   GIFs, animated WebP and supported Lottie stickers, and the sound of audio stickers play in place. H.264 videos in MP4 files play
   after downloading to the local cache; other formats open in your system
@@ -59,9 +62,9 @@ Feature requests can be discussed within the project's
 [product boundaries](https://github.com/lithxzl04/whatsvoid/blob/main/CONTRIBUTING.md#before-opening-an-issue).
 WhatsVoid does not currently support:
 
-- Creating call links and screen sharing; status posts, creating new
+- Creating call links, screen sharing, reacting to status updates, creating new
   communities, and publishing to channels. Group calls work, as an experiment
-  (see the guide).
+  ([Group calls](calls.md#group-calls)).
 - Playing videos outside the supported H.264 MP4 format in the app; they open
   in your system player. Attachments over 64 MiB download only when you click
   them, never automatically.
@@ -69,11 +72,6 @@ WhatsVoid does not currently support:
   interactive messages. Use these in WhatsApp Web or on your phone. Embedded
   videos, documents, and templates without readable text
   also need another client.
-
-In **0.19.0**, **Delete for me** for individual messages affects only the local
-copy. Syncing these deletions with the phone and other linked devices is now
-implemented on main, but has not yet been released. See
-[deletion behavior](messages.md#writing).
 
 When reporting [an issue](https://github.com/lithxzl04/whatsvoid/issues), include
 what happened, what you expected, and when it happened. This helps match the

@@ -1,12 +1,12 @@
 # Install
 
-WhatsVoid runs on Linux. There are no prebuilt packages: you build it
-yourself, in one of three ways.
+WhatsVoid runs on Linux. Each release has a ready-made Flatpak for x86_64;
+with Nix or Cargo, or on another architecture, you build it yourself.
 
 | Way | Good for |
 |---|---|
 | [Nix and NixOS](#nix-and-nixos) | Nix users: one command, and updates come with the flake |
-| [Flatpak](#flatpak) | Any distribution, sandboxed, with its own data folder |
+| [Flatpak](#flatpak) | Any distribution: a download for x86_64, or built from your checkout. Sandboxed, with its own data folder |
 | [From source with Cargo](#from-source-with-cargo) | Any distribution, with a Rust toolchain and the [system libraries](#system-libraries) |
 
 ## Nix and NixOS
@@ -58,6 +58,27 @@ programs.whatsvoid.secretFiles.proxy = config.sops.secrets.whatsvoid-proxy.path;
 
 ## Flatpak
 
+Download the `.flatpak` file from the
+[latest release](https://github.com/lithxzl04/whatsvoid/releases/latest), then
+install and run it, with the version you downloaded in place of `X.Y.Z`:
+
+```sh
+flatpak install --user whatsvoid-X.Y.Z-x86_64.flatpak
+flatpak run io.github.lithxzl04.WhatsVoid
+```
+
+It fetches the Freedesktop 26.08 runtime from Flathub if you don't have it yet.
+WhatsVoid itself is not on Flathub, so Flatpak does not update it for you: see
+[Updates](../reference/settings-and-files.md#updates).
+
+The Flatpak keeps its session, archive and settings under
+`~/.var/app/io.github.lithxzl04.WhatsVoid/`, apart from a Nix or Cargo install,
+so it links to your phone as a device of its own. It may read only the files you
+pick in the file chooser, and it reaches the keyring, notifications, the tray,
+sound, the network, and your camera.
+
+### Build the Flatpak yourself
+
 The manifest in `packaging/flatpak/` builds WhatsVoid from your checkout inside
 the Freedesktop SDK, so the build needs nothing from your distribution but
 Flatpak itself. Install the builder once, from Flathub:
@@ -87,12 +108,6 @@ flatpak run io.github.lithxzl04.WhatsVoid
 The first build downloads the SDK and its Rust and LLVM extensions and compiles
 everything, which takes a while. Run the generator again whenever `Cargo.lock`
 changes.
-
-The Flatpak keeps its session, archive and settings under
-`~/.var/app/io.github.lithxzl04.WhatsVoid/`, apart from a Nix or Cargo install,
-so it links to your phone as a device of its own. It may read only the files you
-pick in the file chooser, and it reaches the keyring, notifications, the tray,
-sound, the network, and your camera.
 
 ## From source with Cargo
 

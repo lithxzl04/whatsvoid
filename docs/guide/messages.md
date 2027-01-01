@@ -67,19 +67,19 @@ setting from your phone.
 
 Right-click a message to reply, react with any emoji, edit, forward, delete, or
 check when it was sent, delivered, and read. The reaction row has a **+** that
-opens the full emoji picker. Hover over a reaction to see who added it; in
-released builds, clicking it adds that reaction or removes your own. When
-someone reacts to one of your messages, the chat moves to the top of the list.
+opens the full emoji picker. When someone reacts to one of your messages, the
+chat moves to the top of the list.
 
-**Development builds** show a compact badge with the three most-used reaction
-emojis and the total count. Hover for a quick list, or click the badge to see
-every person grouped by emoji. Click **You** in that list to remove your
-reaction; use React to add or change it.
+A compact badge on the message shows the three most-used reaction emojis and
+the total count. Hover for a quick list, or click the badge to see every person
+grouped by emoji. Click **You** in that list to remove your reaction; use React
+to add or change it.
+
 Editing uses the composer. Press Escape to cancel. If WhatsApp refuses an
 edit, the message keeps its earlier text.
 
-**Development builds** also show when your message was delivered and read when
-you click its time or ticks, as on WhatsApp.
+Click your message's time or ticks to see when it was delivered and read, as on
+WhatsApp.
 
 Forwarding opens a recipient picker. Select up to five writable chats, as on
 WhatsApp; a message labelled as forwarded many times goes to one chat at a
@@ -105,17 +105,16 @@ Double-click beside a message, or on its edge, to reply to it. A double-click
 on its text still selects the word.
 
 Deleting a message asks which copies to remove. **Delete for everyone**
-revokes it through WhatsApp. In **0.19.0**, **Delete for me** removes only this
-computer's copy, and individual deletions do not sync to or from your phone.
+revokes it through WhatsApp.
 
-**Development builds** now sync **Delete for me** with your phone and linked
-devices; other people keep their copy. This needs a connection, and the local
-copy disappears only after WhatsApp accepts the deletion. Phone deletions sync
-here too, and history replay cannot restore deleted messages. Interrupted
-requests remain saved for that account and retry when it reconnects, including
-when an acknowledgement was lost. Unlinking clears those requests. Confirmed
-deletions whose local cleanup failed are repaired on restart or reconnect
-without another network request. Neither deletion can be undone.
+**Delete for me** syncs with your phone and linked devices; other people keep
+their copy. This needs a connection, and the local copy disappears only after
+WhatsApp accepts the deletion. Phone deletions sync here too, and history
+replay cannot restore deleted messages. Interrupted requests remain saved for
+that account and retry when it reconnects, including when an acknowledgement
+was lost. Unlinking clears those requests. Confirmed deletions whose local
+cleanup failed are repaired on restart or reconnect without another network
+request. Neither deletion can be undone.
 
 To delete several messages at once, select them (see
 [Selecting messages](#selecting-messages)) and choose **Delete…** in the bar
@@ -124,24 +123,23 @@ offered only when every selected message can still be revoked. The
 confirmation shows how many messages it deletes, and each is deleted as it
 would be on its own.
 
-**Delete chat** and **Clear chat** already sync in 0.19.0, as described under
+**Delete chat** and **Clear chat** sync too, as described under
 [Chats](chats.md#chats).
 
-**Development builds** place a message you send at the time WhatsApp's
-server acknowledged it, so a reply no longer sorts above it when this
-computer's clock runs ahead. Until the server answers, and for a poll, the
-message keeps this computer's time.
+WhatsVoid places a message you send at the time WhatsApp's server acknowledged
+it, so a reply does not sort above it when this computer's clock runs ahead.
+Until the server answers, and for a poll, the message keeps this computer's
+time.
 
-**Development builds** preserve edited replies and the phone's order for
-messages sent within the same second when loading history. If an earlier
-build missed a message or put nearby messages in the wrong order, right-click
-a message just after the affected area and choose **Reload earlier messages**.
-This asks your phone for up to 50 messages before that point and merges them
-into the archive. Edited history snapshots restore the reply even when the
-original version was never stored on this computer. Keep your phone online.
-Availability depends on what the phone sends; messages deleted for you stay
-deleted. This action does not require unlinking your account or clearing the
-archive.
+Loading history keeps edited replies and the phone's order for messages sent
+within the same second. If an earlier version missed a message or put nearby
+messages in the wrong order, right-click a message just after the affected area
+and choose **Reload earlier messages**. This asks your phone for up to 50
+messages before that point and merges them into the archive. Edited history
+snapshots restore the reply even when the original version was never stored on
+this computer. Keep your phone online. Availability depends on what the phone
+sends; messages deleted for you stay deleted. This action does not require
+unlinking your account or clearing the archive.
 
 ## Selecting messages
 
@@ -165,32 +163,31 @@ by sender, time, and a short summary.
 
 ## Starred messages
 
-**Development builds** can star messages. Right-click a message and choose
-**Star**; once WhatsApp confirms it, a small star shows beside the message's
-time. Stars made on your phone or another linked device show up here too, and
-the other way round. Stars made before your copy of WhatsVoid followed them are
-read from the phone once, the next time it connects. The star near the foot of the rail on the left of the chat list, above
-**Archived** and **Settings**, opens
-**Starred**, which lists every starred message, newest star first, with its
-chat's name and when it was starred. Text shows as written; a photo, video,
-document, or voice message shows the same label the chat list uses. Clicking a
-row opens the chat at that message, and right-clicking it offers the chat's own
-menu, including **Unstar**. Messages from locked chats stay out of the list.
-Click **Chats** in the rail, or press Escape, to go back to the chats.
+Right-click a message and choose **Star**; once WhatsApp confirms it, a small
+star shows beside the message's time. Stars made on your phone or another
+linked device show up here too, and the other way round. Stars made before your
+copy of WhatsVoid followed them are read from the phone once, the next time it
+connects. The star near the foot of the rail on the left of the chat list,
+above **Archived** and **Settings**, opens **Starred**, which lists every
+starred message, newest star first, with its chat's name and when it was
+starred. Text shows as written; a photo, video, document, or voice message
+shows the same label the chat list uses. Clicking a row opens the chat at that
+message, and right-clicking it offers the chat's own menu, including
+**Unstar**. Messages from locked chats stay out of the list. Click **Chats** in
+the rail, or press Escape, to go back to the chats.
 
 ## Pinned messages
 
-**Development builds** can pin a message for everyone in the chat. Choose
-**Pin message** in a message's menu; WhatsApp keeps the pin for seven days. A
-chat holds three pins at a time, and WhatsVoid refuses a fourth instead of
-quietly replacing one. A line under the chat's header shows the newest pin,
-with a small bar at its left marking how many pins there are and which one is
-shown. Click the line to open that message; the line then moves on to the next
-pin, so repeated clicks walk through them all.
-A pinned message carries a pin beside its time, and the chat shows a notice
-where the pin was made, naming who made it. Pins made on your phone or by
-others arrive the same way. A pin leaves when it expires, and a message
-deleted here or for everyone stops being a pin, even if its pin arrives
+To pin a message for everyone in the chat, choose **Pin message** in its menu;
+WhatsApp keeps the pin for seven days. A chat holds three pins at a time, and
+WhatsVoid refuses a fourth instead of quietly replacing one. A line under the
+chat's header shows the newest pin, with a small bar at its left marking how
+many pins there are and which one is shown. Click the line to open that
+message; the line then moves on to the next pin, so repeated clicks walk
+through them all. A pinned message carries a pin beside its time, and the chat
+shows a notice where the pin was made, naming who made it. Pins made on your
+phone or by others arrive the same way. A pin leaves when it expires, and a
+message deleted here or for everyone stops being a pin, even if its pin arrives
 again later.
 
 ## Copying

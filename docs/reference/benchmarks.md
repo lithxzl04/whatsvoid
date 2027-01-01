@@ -3,8 +3,8 @@
 > **These are upstream's measurements, not ours.** The ZapFast project
 > (<https://zapfast.rocks/benchmarks/>) made them on 15 September 2026 with
 > ZapFast 0.13.1, the app WhatsVoid is forked from. We have not repeated them
-> with WhatsVoid, which has changed since (it is now at 0.21), so read them as
-> a guide to what this codebase's lineage does, not as WhatsVoid's own figures.
+> with WhatsVoid, which has changed a lot since, so read them as a guide to
+> what this codebase's lineage does, not as WhatsVoid's own figures.
 > Below, "we" means the ZapFast project, and the machine described is theirs.
 
 ## Results

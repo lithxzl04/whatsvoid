@@ -1,9 +1,10 @@
 # Packaging
 
 WhatsVoid is built from source in three ways: the Nix flake, the Flatpak
-manifest, and Cargo. This fork publishes no prebuilt releases and no DEB, RPM,
-AppImage or AUR packages. People installing it should read
-[Install](docs/guide/install.md); this page is for maintaining the packaging.
+manifest, and Cargo. Each release carries one download, an x86_64 Flatpak;
+there are no DEB, RPM, AppImage or AUR packages. People installing it should
+read [Install](docs/guide/install.md); this page is for maintaining the
+packaging.
 
 ## What is in `packaging/`
 
@@ -12,8 +13,8 @@ AppImage or AUR packages. People installing it should read
 | `applications/whatsvoid.desktop`, `icons/` | The desktop entry and icons, installed by the flake, the Flatpak and `install-user.sh` |
 | `install-user.sh`, `test-install-user.sh` | Installs a Cargo release build under `~/.local` with its desktop entry and icon, and the test for it |
 | `flatpak/` | The Flatpak manifests and metainfo, `flathub.sh`, and `test-packaging.py` |
-| `release-notes/` | Release notes from upstream ZapFast's releases, kept for their history |
-| `UPDATE_SIGNING.md` | How the in-app updater verifies releases, for when this fork publishes its own |
+| `release-notes/` | One file per release. Those up to 0.21.3 are upstream ZapFast's, kept for their history |
+| `UPDATE_SIGNING.md` | How the in-app updater verifies releases, for when this fork signs its own |
 
 ## Nix
 
@@ -34,10 +35,10 @@ instead.
 
 `packaging/flatpak/io.github.lithxzl04.WhatsVoid.yml` builds from source, with
 offline Cargo sources generated from the lockfile into `cargo-sources.json`
-beside it; [Install](docs/guide/install.md#flatpak) has the commands. The
-bundle manifest beside it packages an already-built binary that a release job
-unpacks into `packaging/flatpak/built/`; it waits for this fork to have
-releases. Both grant Wayland/X11, GPU, audio, network, keyring and tray
+beside it; [Install](docs/guide/install.md#build-the-flatpak-yourself) has the
+commands. The bundle manifest beside it packages an already-built binary that a
+release job unpacks into `packaging/flatpak/built/`; this fork has no such job
+yet. Both grant Wayland/X11, GPU, audio, network, keyring and tray
 access; attachments chosen by the user use portals. No home-directory
 permission is granted. `--persist=.local/state` keeps the archive and session
 on Flatpak versions without `XDG_STATE_HOME`.

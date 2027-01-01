@@ -223,8 +223,8 @@ the file. To recover your settings, quit WhatsVoid, correct the saved copy and p
   first.
 - **Check for updates**: ask GitHub once a day whether a newer release exists.
 - **Download updates automatically**: download and verify a new release in the
-  background; restarting stays your choice. Package managers and Flatpak update
-  WhatsVoid themselves.
+  background; restarting stays your choice. Leave both off for now: see
+  [Updates](#updates).
 - **Proxy**: for the WhatsApp connection, media, profile pictures, GIF search,
   Signal sticker imports, link previews for the messages you write, and update
   checks. It accepts `socks5h://host:port` (the proxy resolves names, as Tor
@@ -248,12 +248,11 @@ hints under the message box** in the Keyboard shortcuts dialog brings it back),
 **Also save to your phone's contacts** in the new-contact dialog, voice
 playback speed, and the chat list and search pane widths.
 
-Development builds also remember the window's size, position, and maximized
+WhatsVoid also remembers the window's size, position, and maximized
 state in `settings.json`, including when reopening from the tray or a
 notification. The window opens at the same size whatever the interface's
 zoom. On Wayland the compositor controls placement, so WhatsVoid keeps the size
-without choosing the position. These window changes and **Keep chats
-archived** are not yet included in 0.19.0.
+without choosing the position.
 
 Labels always get a chip each, in a row under the filter chips, once a label
 exists. They are kept in the message archive, next to your chats, and never
@@ -291,19 +290,21 @@ opens the other.
 
 ## Updates
 
-WhatsVoid has no published releases, so you update it the way you installed
-it:
+WhatsVoid does not update itself. Watch its
+[releases](https://github.com/lithxzl04/whatsvoid/releases) for new versions,
+then update it the way you installed it:
 
 | Installed with | Update with |
 |---|---|
 | Nix profile | `nix profile upgrade whatsvoid` |
 | NixOS or Home Manager | update the flake input (`nix flake update whatsvoid`) and rebuild |
-| Flatpak | `git pull`, regenerate `cargo-sources.json` if `Cargo.lock` changed, and run the build command again |
+| Flatpak, downloaded | download the new release's `.flatpak` and run `flatpak install --user` with its name |
+| Flatpak, built yourself | `git pull`, regenerate `cargo-sources.json` if `Cargo.lock` changed, and run the build command again |
 | Cargo | `git pull`, then `cargo install --path .` (or `cargo build --release --locked` and `packaging/install-user.sh`) |
 
 **Check for updates** is off by default and should stay off. The in-app
-updater only trusts releases signed with upstream ZapFast's key, and this fork
-publishes none, so it has nothing to find.
+updater only trusts releases signed with upstream ZapFast's key, and this
+fork's releases are not signed, so it cannot install them.
 
 ## The log
 
