@@ -7,7 +7,7 @@
 <p align="center"><strong>WhatsApp, native and fast.</strong><br>A lightweight WhatsApp app for Linux.</p>
 
 <p align="center">
-  <a href="#install"><strong>Build it</strong></a> ·
+  <a href="#install"><strong>Install</strong></a> ·
   <a href="docs/guide/getting-started.md">Getting started</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
@@ -20,19 +20,19 @@
   <a href="https://github.com/crmne/zapfast"><img src="https://img.shields.io/badge/fork_of-ZapFast-00a884" alt="Fork of ZapFast"></a>
 </p>
 
-> **This is a fork.** WhatsVoid is a rebranded fork of
-> [ZapFast](https://github.com/crmne/zapfast) by Carmine Paolino, MIT licensed:
-> the app name, its packaging and its assets were renamed, and the flake was
-> made to build on a current nixpkgs. The rest is upstream's code. Upstream
-> ships signed builds of the original app; this fork publishes none.
+> **This is a fork.** WhatsVoid is a Linux-only fork of
+> [ZapFast](https://github.com/crmne/zapfast) by Carmine Paolino, MIT licensed.
+> It started from ZapFast 0.21.3, carries fixes from upstream, and adds
+> features of its own, such as WhatsApp Status. It keeps its own folders and
+> keyring entry, so the two apps install side by side.
 
 WhatsVoid is a WhatsApp client written in Rust with
 [egui](https://www.egui.rs) and [fastframe](https://fastframe.dev), the
 framework behind a family of native desktop apps. It links to your phone as a
 companion device through
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) and has no browser
-engine. In our Linux test it opens in under a second and uses about 200 MB of
-idle RAM, against 1.13 GB for WhatsApp Web.
+engine. In upstream ZapFast's Linux test, it opened in under a second and used
+about 200 MB of idle RAM, against 1.13 GB for WhatsApp Web.
 [See the measurements](docs/reference/benchmarks.md).
 
 The interface is available in English, Chinese (Simplified and Traditional),
@@ -45,7 +45,7 @@ Spanish, and Turkish.
 </picture>
 
 <details>
-<summary><strong>Watch WhatsVoid in action</strong></summary>
+<summary><strong>Watch ZapFast's launch film</strong> (the app before the fork)</summary>
 
 https://github.com/user-attachments/assets/2bf86b54-45fc-4add-8de7-c426c3cdad9b
 
@@ -58,6 +58,9 @@ https://github.com/user-attachments/assets/2bf86b54-45fc-4add-8de7-c426c3cdad9b
 | Feature | What you can do |
 |---|---|
 | **Messages** | Send formatted text, replies, edits, reactions, forwards, pictures, files, stickers, GIFs, polls, and voice messages. |
+| **Calls** | Place and answer voice and video calls, and see every call on the Calls page. Group calls work as an experiment. |
+| **Status, communities and channels** | View, post and reply to status updates, browse your communities and join their groups, and read the channels you follow. |
+| **Pictures** | Crop a picture, draw on it, or add text before you send it, or take a new photo with your camera. |
 | **Media in the chat** | Play voice messages, videos, round video messages, GIFs, and animated stickers in place. |
 | **Your history** | Keep your chats in an encrypted archive on this computer, fetch older messages from your phone as you scroll, and export locally saved chat history as text or a ZIP with downloaded attachments. |
 | **Several numbers** | Link more than one WhatsApp number and switch between them in one window. |
@@ -69,9 +72,13 @@ https://github.com/user-attachments/assets/2bf86b54-45fc-4add-8de7-c426c3cdad9b
 
 | Platform | Installation |
 |---|---|
-| **Nix / NixOS** | In a clone: `nix build '.#default'`, then run `./result/bin/whatsvoid`, or `nix profile add '.#default'` to put it on your PATH with its desktop entry and icon. |
-| **Other Linux** | Build from source: `cargo build --release --locked` for the binary, or `cargo install --path .`. See [Getting started](docs/guide/getting-started.md). |
-| **Upstream app** | [ZapFast's releases](https://github.com/crmne/zapfast/releases) carry signed builds of the app this is forked from. |
+| **Flatpak (x86_64)** | Download the `.flatpak` file from the [latest release](https://github.com/lithxzl04/whatsvoid/releases/latest), then run `flatpak install --user` with its name. It fetches the Freedesktop runtime from Flathub if you don't have it yet. |
+| **Nix / NixOS** | `nix run github:lithxzl04/whatsvoid` to try it, or `nix profile add github:lithxzl04/whatsvoid` to install it with its desktop entry and icon. There is a [Home Manager module](docs/guide/install.md#nix-and-nixos) too. |
+| **Other Linux** | Build from source. In a clone, run `cargo build --release --locked`, then `packaging/install-user.sh` to add it to your launcher. [Install](docs/guide/install.md#from-source-with-cargo) lists the libraries it needs. |
+| **macOS / Windows** | Not supported. [ZapFast's releases](https://github.com/crmne/zapfast/releases) have builds of the original app. |
+
+WhatsVoid does not check for updates by default. Watch this repository's
+releases to hear about new versions.
 
 ## Link your phone
 
@@ -95,7 +102,8 @@ The manual is in this repository: start at the
 | You want to… | Read |
 |---|---|
 | Know what WhatsVoid does and does not do yet | [What is WhatsVoid?](docs/guide/what-is-whatsvoid.md) |
-| Link your phone or build from source | [Getting started](docs/guide/getting-started.md) |
+| Install with Flatpak, Nix, or Cargo | [Install](docs/guide/install.md) |
+| Link your phone and load your history | [Getting started](docs/guide/getting-started.md) |
 | Learn messages, stickers, polls, calls, and shortcuts | [Using WhatsVoid](docs/README.md#using-whatsvoid) |
 | Find settings, stored files, encryption, the app lock, and updates | [Settings and files](docs/reference/settings-and-files.md) |
 | Make your own theme | [Making a theme](docs/reference/themes.md) |
